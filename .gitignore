@@ -18,6 +18,7 @@ __pycache__/
 
 # Personal exports, evidence snapshots and generated private material.
 # Generic templates belong in examples/ or docs/ and may be committed.
+personal/
 private/
 evidence/
 site-dist/
