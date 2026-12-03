@@ -1,4 +1,10 @@
-<p align="center"><img src="plugins/travel-passport/assets/branding/journey-atlas-logo.png" alt="Journey Atlas logo" width="132" /></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="plugins/travel-passport/assets/branding/journey-atlas-logo-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="plugins/travel-passport/assets/branding/journey-atlas-logo.png" />
+    <img src="plugins/travel-passport/assets/branding/journey-atlas-logo.png" alt="Journey Atlas logo" width="132" />
+  </picture>
+</p>
 
 <p align="center"><strong>English</strong> | <a href="./README.md">中文</a></p>
 
