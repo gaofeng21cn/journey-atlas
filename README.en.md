@@ -10,13 +10,25 @@
 
 <h1 align="center">Journey Atlas</h1>
 
-<p align="center"><strong>Turn your travel records into maps and a visual passport.</strong></p>
+<p align="center"><strong>Turn your travel records into multi-scale maps, visual passports, and annual stories.</strong></p>
 
-Journey Atlas is a local-first travel visualization application and OPL MiniApp. It turns places, journeys, and directed movements into PNG/SVG passports, an interactive offline map, and Agent-readable shared views. The stable Package ID is `travel-passport`; the product and public repository are **Journey Atlas**.
+Journey Atlas is a local-first travel visualization application and OPL MiniApp.
+It organizes places, journeys, and directed movements into a continuous travel
+ledger—generating Flighty-inspired PNG/SVG travel passports, an interactive
+multi-scale offline map, annual summary cards, and Agent-readable OPL App views.
 
-## Install
+The stable OPL Package ID is `travel-passport`, while the public product and
+repository name is **Journey Atlas** (`journey-atlas`). Personal travel facts,
+photos, GPS traces, tickets, and Obsidian vault paths are never bundled in
+releases; they remain strictly inside your private workspace.
 
-Find **Journey Atlas** in the OPL software center to install, update, or uninstall the official Package. Its published source is `ghcr.io/gaofeng21cn/one-person-lab-packages/travel-passport:latest-stable`. The native carrier owns version selection; removing software preserves the private workspace, Obsidian source, exports, backups, and receipts.
+## Installation & Package Management
+
+Search **Journey Atlas** in the OPL Software Center to install, update, or
+uninstall the official release
+(`ghcr.io/gaofeng21cn/one-person-lab-packages/travel-passport:latest-stable`).
+The CLI runs from the selected installation while `--workspace` points strictly
+to private data without executing code from that workspace:
 
 ```sh
 node <installation>/journey-atlas.mjs version
@@ -26,47 +38,56 @@ node <installation>/journey-atlas.mjs --workspace <private-workspace> status --j
 node <installation>/journey-atlas.mjs --workspace <private-workspace> site build
 ```
 
-The first CLI invocation installs locked dependencies with `npm ci --ignore-scripts`. Shared views remain read-only and offer an explicit setup action when dependencies are missing. PNG export uses an existing Chrome or Playwright Chromium installation. See [installation and shared services](docs/安装与共享基座.md).
+First-time CLI execution installs locked dependencies via
+`npm ci --ignore-scripts`. Shared OPL views remain strictly read-only and prompt
+for setup confirmation if dependencies are absent. PNG export reuses local
+Chrome or Playwright Chromium. Updates and uninstallation preserve private
+workspaces, Obsidian notes, exports, backups, and receipts
+([docs/安装与共享基座.md](docs/安装与共享基座.md)).
 
-## Source quick start
+## Source Quick Start & Geography Layers
 
-Requires Node.js 22 or newer.
+Requires Node.js 22 or newer:
 
 ```sh
 npm --prefix plugins/travel-passport ci
 npm --prefix plugins/travel-passport exec -- playwright install chromium
 npm run init:data -- --source data/source
 npm run import:data -- --input plugins/travel-passport/examples/import-bundle.json
+npm run site:build
+npm run site:check
+npm run build -- --scope world --variant social
+```
+
+Replace the fictional sample records with your own data (`examples/` schema in
+`scripts/schema.mjs`), then validate and build:
+
+```sh
 npm run check:data
 npm run build
 npm run site:build
-npm run site:check
 npm test
-npm run package:check
 ```
 
-The example is fictional. Replace it with your records before importing into a personal library. Agent imports use the versioned bundle in `examples/import-bundle.json` and the [maintenance workflow](docs/维护流程.md), preserve evidence references, and validate the resulting source and outputs.
+- **Agent Imports & Obsidian Binding**: `importSourceBundle()` (`version: 1` bundle in `scripts/source-data.mjs`) merges `coverage`, `flightArchive`, `ground`, `japanPlaces`, `regionPlaces`, `journeys`, `visits`, and city details by stable IDs without overwriting raw source files ([docs/维护流程.md](docs/维护流程.md)). Existing tables and Obsidian vaults (`tableDirectory`) bind directly via `dataSource.files` and `referenceRoots` in `data/atlas-config.json` ([docs/输入目录约定.md](docs/输入目录约定.md)).
+- **Open Geography**: Base boundaries come from Natural Earth Public Domain. Run `npm run geography:check` and `node scripts/prepare-open-geography.mjs --output data/site-cache/open-geography` for Japan, Switzerland, and China sub-national boundaries, or `node scripts/fetch-city-geography.mjs <city-id>` for local city districts and roads.
 
-Existing tables can be bound through `dataSource.files`, `referenceRoots`, and the optional Obsidian `tableDirectory`. Source records stay in the configured location; there is no second editable travel database. See [input conventions](docs/输入目录约定.md).
+## Data Model, Outputs & Agent-Native Views
 
-## Data and outputs
+Maintained source truth comprises **Places** (durable identity and hierarchy),
+**Journeys** (activity time windows), and **Movements** (directed endpoints,
+mode, distance, duration, and provenance: `observed`, `archived`, `reference`,
+`model`, `unknown`). Maps, SVGs, and summary tables are derived artifacts and
+never edited as source truth.
 
-Places own durable identity, journeys own activity windows, and movements own directed endpoints, transport, distance, duration, and evidence. Explicit node IDs and segment order preserve continuity. Observed, archived, reference, modeled, and unknown values retain their separate provenance.
+- `npm run build` & `npm run site:build`: Generates light-paper PNG/SVG passports, directional arcs, derived tables, and the multi-scale offline map (world, macro-region, country, administrative, and city).
+- `npm run annual -- --year 2026` & `npm run review -- --year 2026 --theme life --style paper --format single` (or `--format story` 9-card decks; see [docs/年度总结.md](docs/年度总结.md)).
+- `npm run status -- --json`, `npm run verify`, & `npm run package:check`: Checks freshness, continuity, offline site assets, and OPL Package parity.
+- **Agent Shared Views (`travel.passport.v1`)**: `#status`, `#overview`, `#annual`, and `#regions` over the same private workspace.
 
-- `npm run build` exports passports, SVGs, derived tables, and a build manifest.
-- `npm run site:build` creates an offline map with global, regional, country, administrative, and city views.
-- `npm run annual -- --year 2026` creates an annual card when that year's data is available.
-- `npm run status -- --json` reads freshness and quality status.
-- `npm run verify` checks source, data, continuity, and offline outputs.
+## Map Data, Privacy & Contributing
 
-The shared refs `travel.passport.v1#status`, `#overview`, `#annual`, and `#regions` read the same workspace as the CLI and map. Maps and images are derived outputs, not source records.
-
-## Privacy and license
-
-Personal routes, photos, GPS, tickets, text, and Obsidian paths stay in the user's workspace. Do not commit `inputs/`, `private/`, `outputs/`, personal configuration, or runtime caches. Report issues with fictional or redacted inputs.
-
-Code is MIT-licensed. Bundled and optional map data retain the sources and attribution in [NOTICE.md](NOTICE.md). Optional city boundaries and roads are downloaded locally under their respective licenses.
-
-## Year in review
-
-Run `node journey-atlas.mjs --workspace <private-workspace> review --year 2026 --theme life --style paper --format single`. Use `story` for exactly nine cards, choose `life`, `travel` or `creation`, and style them with `paper`, `night` or `blueprint`. The OPL annual view and offline map link to the same annual-summary gallery. Optional GitHub and Tokscale snapshots stay in private `data/annual-config.json`; travel metrics use the existing ledger. `--include-planned` explicitly includes the year's planned movements without activating future ground visits. See [annual summary details](docs/年度总结.md).
+Check `git status --ignored` before committing: never commit names, flight
+details, travel prose, photos, GPS traces, vault paths, generated images, or
+caches; submit minimal fictional fixtures in bug reports. Code is MIT-licensed;
+map data attributions are listed in [NOTICE.md](NOTICE.md).
