@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="plugins/travel-passport/assets/branding/journey-atlas-logo-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="plugins/travel-passport/assets/branding/journey-atlas-logo.png" />
-    <img src="plugins/travel-passport/assets/branding/journey-atlas-logo.png" alt="Journey Atlas logo" width="132" />
+    <source media="(prefers-color-scheme: dark)" srcset="plugins/travel-passport/assets/branding/journey-atlas-logo-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="plugins/travel-passport/assets/branding/journey-atlas-logo.webp" />
+    <img src="plugins/travel-passport/assets/branding/journey-atlas-logo.webp" alt="Journey Atlas logo" width="132" decoding="async" />
   </picture>
 </p>
 
@@ -18,9 +18,9 @@ Journey Atlas 是 OPL MiniApp，产品类型为应用。稳定 Package ID 为 `t
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/journey-atlas-overview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/branding/journey-atlas-overview.png" />
-    <img src="assets/branding/journey-atlas-overview.png" alt="Journey Atlas 旅行账本与护照可视化总览" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/journey-atlas-overview-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/journey-atlas-overview.webp" />
+    <img src="assets/branding/journey-atlas-overview.webp" alt="Journey Atlas 旅行账本与护照可视化总览" width="100%" decoding="async" loading="lazy" />
   </picture>
 </p>
 
