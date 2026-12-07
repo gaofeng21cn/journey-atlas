@@ -22,6 +22,14 @@ repository name is **Journey Atlas** (`journey-atlas`). Personal travel facts,
 photos, GPS traces, tickets, and Obsidian vault paths are never bundled in
 releases; they remain strictly inside your private workspace.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/journey-atlas-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/journey-atlas-overview.png" />
+    <img src="assets/branding/journey-atlas-overview.png" alt="Journey Atlas directed travel ledger overview" width="100%" />
+  </picture>
+</p>
+
 ## Installation & Package Management
 
 Search **Journey Atlas** in the OPL Software Center to install, update, or

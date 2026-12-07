@@ -16,6 +16,14 @@ Journey Atlas 是一个本地优先的旅行数据可视化工具：把地点、
 
 Journey Atlas 是 OPL MiniApp，产品类型为应用。稳定 Package ID 为 `travel-passport`，公开项目名和仓库名为 `journey-atlas`。个人旅行事实、照片、GPS、票据和 Obsidian 路径不在发行包中；它们只在使用者自己的工作区保存。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/journey-atlas-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/journey-atlas-overview.png" />
+    <img src="assets/branding/journey-atlas-overview.png" alt="Journey Atlas 旅行账本与护照可视化总览" width="100%" />
+  </picture>
+</p>
+
 ## 安装与管理
 
 在 OPL 软件中心搜索 **Journey Atlas**，使用默认正式版安装、更新或卸载。公开来源为 `ghcr.io/gaofeng21cn/one-person-lab-packages/travel-passport:latest-stable`，安装和版本切换由现有 Package carrier 管理。软件源中的可用版本以已发布制品为准。
