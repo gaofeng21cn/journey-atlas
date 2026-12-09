@@ -57,16 +57,24 @@ test('unwrapAntimeridianPolygons unwraps western antimeridian features without h
   assert.equal(russiaPolys, russia.geometry.coordinates);
 });
 
-test('single-source plugin layout keeps runtime files solely inside plugins/travel-passport', async () => {
+test('single-source plugin layout keeps runtime files inside plugins/travel-passport with synchronized root opl-package.json', async () => {
   const repoRoot = resolve(ROOT, '../..');
   const pkg = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'));
   assert.match(pkg.version, /^\d+\.\d+\.\d+/);
   const inventory = JSON.parse(await readFile(join(repoRoot, 'package-runtime-files.json'), 'utf8'));
+  const rootManifest = JSON.parse(await readFile(join(repoRoot, 'opl-package.json'), 'utf8'));
   const manifest = JSON.parse(await readFile(join(ROOT, 'opl-package.json'), 'utf8'));
-  assert.equal(existsSync(join(repoRoot, 'opl-package.json')), false);
+  assert.equal(rootManifest.schema_version, 'opl.package.v2');
+  assert.equal(rootManifest.identity.id, 'journey-atlas');
+  assert.equal(rootManifest.identity.version, pkg.version);
+  assert.equal(rootManifest.identity.license, 'MIT');
+  assert.equal(existsSync(join(repoRoot, rootManifest.identity.icon)), true);
+  assert.equal(Object.hasOwn(rootManifest, 'content_lock'), false);
+  assert.deepEqual(rootManifest.ui, manifest.ui);
   assert.equal(manifest.schema_version, 'opl.package.v2');
   assert.equal(manifest.identity.id, 'travel-passport');
   assert.equal(manifest.identity.version, pkg.version);
+  assert.equal(manifest.identity.license, 'MIT');
   assert.deepEqual(manifest.ui.declarative.views.map(view => view.id), [
     'travel.passport.status', 'travel.passport.overview', 'travel.passport.annual', 'travel.passport.regions',
   ]);
@@ -82,7 +90,7 @@ test('single-source plugin layout keeps runtime files solely inside plugins/trav
   assert.equal(existsSync(join(repoRoot, '.agents')), false);
   for (const rel of inventory.paths) {
     assert.equal(existsSync(join(ROOT, rel)), true, `missing canonical carrier file: ${rel}`);
-    if (rel !== 'package.json') {
+    if (rel !== 'package.json' && rel !== 'opl-package.json') {
       assert.equal(existsSync(join(repoRoot, rel)), false, `duplicate root runtime file: ${rel}`);
     }
   }

@@ -13,6 +13,7 @@
       "en-US": "Build travel maps, passports, and annual reviews from user-owned records and Obsidian."
     },
     "publisher": "gaofeng21cn",
+    "license": "MIT",
     "icon": "assets/branding/journey-atlas-logo.png",
     "repository": "https://github.com/gaofeng21cn/journey-atlas",
     "routing_summary": {

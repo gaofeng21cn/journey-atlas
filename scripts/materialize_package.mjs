@@ -29,26 +29,50 @@ if (runtime.schema_version !== 'journey-atlas.runtime-files.v1'
   throw new Error('Invalid public runtime inventory.');
 }
 
-const duplicatedAtRoot = runtime.paths.filter(relative => relative !== 'package.json' && existsSync(path.join(ROOT, relative)));
+const allowedRootDescriptors = new Set(['package.json', 'opl-package.json']);
+const duplicatedAtRoot = runtime.paths.filter(relative => !allowedRootDescriptors.has(relative) && existsSync(path.join(ROOT, relative)));
 if (duplicatedAtRoot.length) {
   throw new Error(`Duplicate runtime files found outside plugins/travel-passport/: ${duplicatedAtRoot.slice(0, 5).join(', ')}`);
 }
 
-const manifest = await json(path.join(CARRIER, 'opl-package.json'));
-const [rootPkg, carrierPkg, carrierLock] = await Promise.all([
+const [rootManifest, manifest, rootPkg, carrierPkg, carrierLock] = await Promise.all([
+  json(path.join(ROOT, 'opl-package.json')),
+  json(path.join(CARRIER, 'opl-package.json')),
   json(path.join(ROOT, 'package.json')),
   json(path.join(CARRIER, 'package.json')),
   json(path.join(CARRIER, 'package-lock.json')),
 ]);
 const version = manifest.identity?.version;
 const versionsAligned = typeof version === 'string' && version.length > 0
-  && [rootPkg.version, carrierPkg.version, carrierLock.version, carrierLock.packages?.['']?.version]
-    .every(candidate => candidate === version);
+  && [
+    rootManifest.identity?.version,
+    rootPkg.version,
+    carrierPkg.version,
+    carrierLock.version,
+    carrierLock.packages?.['']?.version,
+  ].every(candidate => candidate === version);
+if (rootManifest.schema_version !== 'opl.package.v2' || rootManifest.identity?.id !== 'journey-atlas') {
+  throw new Error('opl-package.json must be an OPL package v2 manifest for journey-atlas.');
+}
 if (manifest.schema_version !== 'opl.package.v2' || manifest.identity?.id !== 'travel-passport') {
   throw new Error('plugins/travel-passport/opl-package.json must be an OPL package v2 manifest.');
 }
-if (Object.hasOwn(manifest, 'content_lock')) {
+if (rootManifest.identity?.license !== 'MIT' || manifest.identity?.license !== 'MIT') {
+  throw new Error('Both root and carrier OPL package v2 manifests must declare license "MIT".');
+}
+if (Object.hasOwn(rootManifest, 'content_lock') || Object.hasOwn(manifest, 'content_lock')) {
   throw new Error('OPL package v2 does not use the legacy content_lock field.');
+}
+if (!rootManifest.identity?.icon || !existsSync(path.join(ROOT, rootManifest.identity.icon))) {
+  throw new Error('Root opl-package.json identity.icon must reference an existing file.');
+}
+if (!manifest.identity?.icon || !existsSync(path.join(CARRIER, manifest.identity.icon))) {
+  throw new Error('Carrier opl-package.json identity.icon must reference an existing file.');
+}
+if (rootManifest.provides?.contribution_handler?.argv?.[1] !== './plugins/travel-passport/app-contribution.mjs'
+  || rootManifest.provides?.skills?.[0]?.path !== './plugins/travel-passport/skills/travel-planning'
+  || JSON.stringify(rootManifest.ui) !== JSON.stringify(manifest.ui)) {
+  throw new Error('Root opl-package.json must stay synchronized with plugins/travel-passport/opl-package.json.');
 }
 const obsoleteMetadata = ['app-contribution-adapter.json', 'plugin.json', '.codex-plugin/plugin.json']
   .filter(relative => existsSync(path.join(CARRIER, relative)));
@@ -64,6 +88,8 @@ await Promise.all(runtime.paths.map(async relative => {
 process.stdout.write(JSON.stringify({
   status: versionsAligned ? 'passed' : 'stale',
   schema_version: manifest.schema_version,
+  root_package_id: rootManifest.identity.id,
+  carrier_package_id: manifest.identity.id,
   versions_aligned: versionsAligned,
   payload_files: runtime.paths.length,
 }) + '\n');
