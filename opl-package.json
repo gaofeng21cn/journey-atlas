@@ -145,7 +145,7 @@
     }
   },
   "distribution": {
-    "oci": "ghcr.io/gaofeng21cn/one-person-lab-packages/travel-passport",
+    "oci": "ghcr.io/gaofeng21cn/one-person-lab-packages/journey-atlas",
     "visibility": "public"
   },
   "host_hints": {
