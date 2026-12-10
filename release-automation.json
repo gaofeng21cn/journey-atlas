@@ -28,6 +28,16 @@
       "kind": "json"
     },
     {
+      "path": "opl-package.json",
+      "kind": "json",
+      "field": "identity.version"
+    },
+    {
+      "path": "plugins/travel-passport/opl-package.json",
+      "kind": "json",
+      "field": "identity.version"
+    },
+    {
       "path": "plugins/travel-passport/package.json",
       "kind": "json"
     },
