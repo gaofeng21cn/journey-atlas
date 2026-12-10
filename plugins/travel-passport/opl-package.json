@@ -2,8 +2,8 @@
   "schema_version": "opl.package.v2",
   "identity": {
     "id": "travel-passport",
-    "version": "0.2.9",
-    "intent": "extension",
+    "version": "0.3.0",
+    "intent": "app",
     "name": {
       "zh-CN": "Journey Atlas",
       "en-US": "Journey Atlas"
@@ -35,7 +35,7 @@
       {
         "id": "travel-planning",
         "path": "./skills/travel-planning",
-        "exposure": "default"
+        "exposure": "opt_in"
       }
     ],
     "module_ids": [
@@ -48,9 +48,34 @@
         "./app-contribution.mjs"
       ],
       "transport": "stdin_json_stdout_json"
-    }
+    },
+    "mcp_servers": [
+      {
+        "id": "journey-atlas",
+        "transport": "stdio",
+        "command": "node",
+        "args": [
+          "./mcp-app-server.mjs"
+        ]
+      }
+    ]
   },
   "ui": {
+    "mcp_apps": [
+      {
+        "id": "journey-atlas.workbench",
+        "title": {
+          "zh-CN": "Journey Atlas · 旅行护照工作台",
+          "en-US": "Journey Atlas Workbench"
+        },
+        "mcp_server_id": "journey-atlas",
+        "resource_uri": "ui://journey-atlas/workbench.html",
+        "host_capabilities": [
+          "theme_sync",
+          "workspace_read"
+        ]
+      }
+    ],
     "declarative": {
       "views": [
         {

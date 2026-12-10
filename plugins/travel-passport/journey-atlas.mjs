@@ -70,7 +70,15 @@ export async function main(argv = process.argv.slice(2)) {
     process.stdout.write(JSON.stringify({ package_id: packageManifest.identity.id, display_name: packageManifest.identity.name['en-US'], version: packageManifest.identity.version, runtime_root: packageRoot }) + '\n'); return;
   }
   if (['help', '--help'].includes(command)) {
-    process.stdout.write('Journey Atlas\n  node journey-atlas.mjs --workspace <directory> <init|import|status|check|trace|update|receipt|build|site|annual|review|city-geography|verify> [options]\n  review --year <year> --theme life|travel|creation --style paper|night|blueprint --format single|story [--include-planned]\n  node journey-atlas.mjs setup [--browser]\n  node journey-atlas.mjs version\n\nThe selected package supplies code. The workspace supplies private configuration and data.\n'); return;
+    process.stdout.write('Journey Atlas\n  node journey-atlas.mjs --workspace <directory> <init|import|import-external|status|check|trace|update|receipt|build|site|annual|review|city-geography|verify> [options]\n  node journey-atlas.mjs import-external --format <flighty-csv|apple-photos-json|cn-rail-air-json> --input <file> [--output <candidate-bundle.json>]\n  node journey-atlas.mjs mcp\n  review --year <year> --theme life|travel|creation --style paper|night|blueprint --format single|story [--include-planned]\n  node journey-atlas.mjs setup [--browser]\n  node journey-atlas.mjs version\n\nThe selected package supplies code. The workspace supplies private configuration and data.\n'); return;
+  }
+  if (command === 'mcp') {
+    await run(process.execPath, ['mcp-app-server.mjs', ...args]);
+    return;
+  }
+  if (command === 'import-external') {
+    await run(process.execPath, ['scripts/import-external.mjs', ...args]);
+    return;
   }
   if (command === 'setup') {
     if (args.some(arg => arg !== '--browser')) throw new Error('setup accepts only --browser.');
