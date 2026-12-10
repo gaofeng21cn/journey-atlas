@@ -35,6 +35,7 @@ if (duplicatedAtRoot.length) {
   throw new Error(`Duplicate runtime files found outside plugins/travel-passport/: ${duplicatedAtRoot.slice(0, 5).join(', ')}`);
 }
 
+const checkOnly = process.argv.includes('--check');
 const [rootManifest, manifest, rootPkg, carrierPkg, carrierLock] = await Promise.all([
   json(path.join(ROOT, 'opl-package.json')),
   json(path.join(CARRIER, 'opl-package.json')),
@@ -43,6 +44,11 @@ const [rootManifest, manifest, rootPkg, carrierPkg, carrierLock] = await Promise
   json(path.join(CARRIER, 'package-lock.json')),
 ]);
 const version = manifest.identity?.version;
+if (!checkOnly && typeof version === 'string' && version.length > 0 && rootManifest.identity?.version !== version) {
+  const { writeFile } = await import('node:fs/promises');
+  rootManifest.identity.version = version;
+  await writeFile(path.join(ROOT, 'opl-package.json'), JSON.stringify(rootManifest, null, 2) + '\n', 'utf8');
+}
 const versionsAligned = typeof version === 'string' && version.length > 0
   && [
     rootManifest.identity?.version,
