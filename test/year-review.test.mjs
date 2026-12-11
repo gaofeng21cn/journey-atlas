@@ -45,3 +45,40 @@ test('主题切换同时更新封面，并与直接生成相同主题保持一�
  assert.ok(!creation.pages.some(p=>['travel','farthest','memory'].includes(p.id)));
  assert.ok(!createYearReview(view,{theme:'travel',profile:p,format:'story'}).pages.some(p=>p.id==='projects'));
 });
+test('GitHub 与旅行双节律故事字段可驱动单卡总览、九宫格创造卡与创造主题各页且安全转义',async()=>{
+ const {extractGitHubAnnualStory}=await import('../plugins/travel-passport/scripts/sync-github-annual.mjs');
+ const days=[];
+ for(let d=1;d<=30;d++){
+  const dt=`2026-10-${String(d).padStart(2,'0')}`;
+  days.push({date:dt,contributionCount:d===20?0:10});
+ }
+ const story=extractGitHubAnnualStory({
+  graphqlData:{data:{viewer:{contributionsCollection:{
+   totalCommitContributions:290,restrictedContributionsCount:10,totalPullRequestContributions:5,totalRepositoryContributions:3,
+   contributionCalendar:{totalContributions:300,weeks:[{contributionDays:days}]},
+   commitContributionsByRepository:[{repository:{nameWithOwner:'u/alpha',createdAt:'2026-10-05T00:00:00Z',primaryLanguage:{name:'Python'}},contributions:{totalCount:200}}],
+  }}}},
+  year:2026,asOf:'2026-10-30',
+  view:{base:{id:'B'},places:[{id:'P1',name:'三星堆',first:'2026-10-20',last:'2026-10-20'}],routes:[{mode:'飞机',startDate:'2026-10-05'},{mode:'飞机',startDate:'2026-10-12'}],memory:{range:{from:'2026-10-01',to:'2026-10-15'}}},
+ });
+ assert.equal(story.activeDays,29);
+ assert.equal(story.longestStreakDays,19);
+ assert.equal(story.activeSpan.pauseDate,'2026-10-20');
+ assert.equal(story.activeSpan.pausePlace,'三星堆');
+ assert.equal(story.onRoad.activeFlightDays,2);
+ const richView={...view,highlights:{burst:{from:'2026-10-01',to:'2026-10-15',dominantMonth:10,days:15,departures:2,flightCount:4,km:8000,hours:12,shareOfYearKm:50,longitudeSpan:60,timezoneSpan:4,stops:[{name:'大阪',lon:135.5,km:2500}]},monthly:{months:Array.from({length:12},(_,i)=>({month:i+1,actual:i===9?4:0,planned:0,total:i===9?4:0})),peakCount:4,peakMonths:[10]}}};
+ const richProfile={...profile,github:{...story,bornOnRoad:[{date:'2026-10-07',name:'japan-iptv',context:'旅途返程建仓 '}]},projects:[{name:'One Person Lab',description:'个人科研实验室底座'}]};
+ const singleSvg=reviewPageSvg(createYearReview(richView,{profile:richProfile,format:'single'}));
+ assert.ok(singleSvg.includes('29/30 天在线'));
+ assert.ok(singleSvg.includes('japan-iptv'));
+ const lifeStory=createYearReview(richView,{profile:richProfile,format:'story'});
+ const idx8=lifeStory.pages.findIndex(p=>p.id==='creation-ai');
+ const card8=reviewPageSvg(lifeStory,idx8);
+ assert.ok(card8.includes('创造 × 飞行逐月双节律'));
+ assert.ok(card8.includes('japan-iptv'));
+ const creationStory=selectYearReview(lifeStory,{theme:'creation',format:'story'});
+ for(let i=0;i<creationStory.pages.length;i++){
+  const svg=reviewPageSvg(creationStory,i);
+  assert.ok(svg.startsWith('<svg'));
+ }
+});

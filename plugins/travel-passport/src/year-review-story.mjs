@@ -449,41 +449,175 @@ function sameDay(model,page,p,d){
   return body;
 }
 
+function fmtCompactCount(n){
+  if(n>=1000)return `${(n/1000).toFixed(1)}k`;
+  return String(n);
+}
+
+function monthlyFlightsForModel(model){
+  if(model.highlights?.monthly?.months?.length===12){
+    return model.highlights.monthly.months.map(m=>Number(m.total||0));
+  }
+  const counts=Array.from({length:12},()=>0);
+  for(const fl of model.flights||[]){
+    if(/^\d{4}-(0[1-9]|1[0-2])/.test(fl.date||'')){
+      counts[Number(fl.date.slice(5,7))-1]+=Math.max(1,(fl.points?.length||2)-1);
+    }
+  }
+  return counts;
+}
+
 function creationAi(model,page,p,d){
-  const {t,line,rect,pill}=d,g=model.github||{},a=model.ai||{};
-  let body=pill(84,180,'落地之外 · 创造的密度');
-  body+=t(84,308,'把想法写进现实',{size:62,weight:700,width:1032});
+  const {t,line,rect,pill}=d,g=model.github||{},a=model.ai||{},span=g.activeSpan,road=g.onRoad;
+  const hasMonthly=Array.isArray(g.monthlyContributions)&&g.monthlyContributions.length===12;
+  const hasStories=Boolean(span||road||g.bornOnRoad?.length);
 
-  // Top GitHub card
-  body+=rect(84,375,1032,520,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
-  body+=t(126,435,'GITHUB CONTRIBUTIONS',{size:19,font:p.mono,color:p.muted,spacing:2.4});
-  body+=`<text x="126" y="568" fill="${p.ink}" font-family="${p.number}" font-size="124">${esc(fmt(g.commitContributions||0))}<tspan dx="16" font-family="${p.body}" font-size="34" font-weight="600" fill="${p.muted}">次提交</tspan></text>`;
-  body+=line('M126 625 H1074',p.frame,1.2);
-  const gCols=[
+  if(!hasMonthly&&!hasStories){
+    let body=pill(84,180,'落地之外 · 创造的密度');
+    body+=t(84,308,'把想法写进现实',{size:62,weight:700,width:1032});
+    body+=rect(84,375,1032,520,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
+    body+=t(126,435,'GITHUB CONTRIBUTIONS',{size:19,font:p.mono,color:p.muted,spacing:2.4});
+    body+=`<text x="126" y="568" fill="${p.ink}" font-family="${p.number}" font-size="124">${esc(fmt(g.commitContributions||0))}<tspan dx="16" font-family="${p.body}" font-size="34" font-weight="600" fill="${p.muted}">次提交</tspan></text>`;
+    body+=line('M126 625 H1074',p.frame,1.2);
+    const gCols=[
+      {val:`${fmt(g.activeDays||0)} 天`,label:'活跃贡献日',col:p.ink},
+      {val:`${fmt(g.longestStreakDays||0)} 天`,label:'最长连续活跃',col:p.accent},
+      {val:`${fmt(g.repositoriesWithCommits||0)} 个`,label:'仓库持续更新',col:p.ink},
+    ];
+    gCols.forEach((c,i)=>{
+      const cx=126+i*320;
+      body+=t(cx,715,c.val,{size:54,font:p.number,color:c.col,width:290});
+      body+=t(cx,760,c.label,{size:22,color:p.muted});
+    });
+    const streakPct=Math.min(100,Math.max(4,((g.longestStreakDays||0)/365)*100));
+    body+=t(126,825,`连续活跃进度 · ${Math.floor((g.longestStreakDays||0)/7)} 周${(g.longestStreakDays||0)%7?`又 ${(g.longestStreakDays||0)%7} 天`:''}`,{size:20,color:p.muted});
+    body+=t(1074,825,`${g.longestStreakDays||0} / 365 DAYS`,{size:19,font:p.mono,color:p.muted,anchor:'end'});
+    body+=rect(126,846,948,14,p.frame,'rx="7"');
+    body+=rect(126,846,948*(streakPct/100),14,p.accent,'rx="7"');
+    body+=rect(84,940,1032,425,'#101B29','rx="18"');
+    body+=t(126,1005,'TOKSCALE · AI COLLABORATION',{size:19,font:p.mono,color:'#D4AF7A',spacing:2.4});
+    body+=t(1074,1005,`${model.year} SNAPSHOT`,{size:18,font:p.mono,color:'#8FA3B5',anchor:'end'});
+    const aiSec=model.sections.find(s=>s.id==='ai');
+    const aiVal=aiSec?.metrics?.[0]?.value||(a.totalTokens>=1e8?fmt(Math.round(a.totalTokens/1e8)):fmt(a.totalTokens||0));
+    const aiUnit=aiSec?.metrics?.[0]?.unit||(a.totalTokens>=1e8?'亿 Token':'Token');
+    body+=`<text x="126" y="1155" fill="#F4EFE6" font-family="${p.number}" font-size="120">${esc(aiVal)}<tspan dx="16" font-family="${p.body}" font-size="34" font-weight="600" fill="#D4AF7A">${esc(aiUnit)}</tspan></text>`;
+    body+=d.rows(126,1250,wrap(`与 AI 并肩完成 ${fmt(g.repositoriesWithCommits||0)} 个仓库的迭代与交付——让长上下文成为真正的复利。`,28),{size:26,color:'#8FA3B5',width:948},40);
+    return body;
+  }
+
+  // Rich Editorial Creation × Flight Dual-Rhythm Layout
+  const pillText=span?.pauseDate?`边走边造 · ${span.spanDays} 天仅 1 天留白`:'边走边造 · 创造与飞行双节律';
+  let body=pill(84,162,pillText);
+  body+=t(84,268,'把想法写进现实',{size:58,weight:700,width:1032});
+
+  // Panel 1: GitHub Headline + 12-Month Dual-Rhythm Chart (y=312..848)
+  body+=rect(84,312,1032,536,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
+  body+=t(124,360,'GITHUB CONTRIBUTIONS',{size:18,font:p.mono,color:p.muted,spacing:2.2});
+  const topRightMeta=[
+    known(g.totalContributions)?`全口径 ${fmt(g.totalContributions)} 次贡献`:'',
+    known(g.repositoriesWithCommits)?`${fmt(g.repositoriesWithCommits)} 个活跃仓`:'',
+    known(g.newRepositories)?`年内新建 ${fmt(g.newRepositories)} 仓`:'',
+  ].filter(Boolean).join(' · ');
+  if(topRightMeta)body+=t(1076,360,topRightMeta,{size:18,color:p.muted,anchor:'end',width:620});
+
+  body+=`<text x="124" y="476" fill="${p.ink}" font-family="${p.number}" font-size="104">${esc(fmt(g.commitContributions||0))}<tspan dx="14" font-family="${p.body}" font-size="29" font-weight="600" fill="${p.muted}">次提交</tspan></text>`;
+  const miniCols=[
     {val:`${fmt(g.activeDays||0)} 天`,label:'活跃贡献日',col:p.ink},
-    {val:`${fmt(g.longestStreakDays||0)} 天`,label:'最长连续活跃',col:p.accent},
-    {val:`${fmt(g.repositoriesWithCommits||0)} 个`,label:'仓库持续更新',col:p.ink},
+    {val:`${fmt(g.longestStreakDays||0)} 天`,label:'最长连击',col:p.accent},
+    road?{val:`${road.activeFlightDays}/${road.flightDays}`,label:'飞行日在线',col:p.gold}:{val:`${fmt(g.repositoriesWithCommits||0)} 个`,label:'活跃仓库',col:p.ink},
   ];
-  gCols.forEach((c,i)=>{
-    const cx=126+i*320;
-    body+=t(cx,715,c.val,{size:54,font:p.number,color:c.col,width:290});
-    body+=t(cx,760,c.label,{size:22,color:p.muted});
+  miniCols.forEach((mc,i)=>{
+    const mx=596+i*166;
+    body+=line(`M${mx-16} 398 V486`,p.frame,1.1);
+    body+=t(mx,446,mc.val,{size:38,font:p.number,color:mc.col,width:146});
+    body+=t(mx,480,mc.label,{size:19,color:p.muted,width:146});
   });
-  const streakPct=Math.min(100,Math.max(4,((g.longestStreakDays||0)/365)*100));
-  body+=t(126,825,`连续活跃进度 · ${Math.floor((g.longestStreakDays||0)/7)} 周${(g.longestStreakDays||0)%7?`又 ${(g.longestStreakDays||0)%7} 天`:''}`,{size:20,color:p.muted});
-  body+=t(1074,825,`${g.longestStreakDays||0} / 365 DAYS`,{size:19,font:p.mono,color:p.muted,anchor:'end'});
-  body+=rect(126,846,948,14,p.frame,'rx="7"');
-  body+=rect(126,846,948*(streakPct/100),14,p.accent,'rx="7"');
+  body+=line('M124 512 H1076',p.frame,1.2);
 
-  // Bottom AI collaboration dark card
-  body+=rect(84,940,1032,425,'#101B29','rx="18"');
-  body+=t(126,1005,'TOKSCALE · AI COLLABORATION',{size:19,font:p.mono,color:'#D4AF7A',spacing:2.4});
-  body+=t(1074,1005,`${model.year} SNAPSHOT`,{size:18,font:p.mono,color:'#8FA3B5',anchor:'end'});
+  if(hasMonthly){
+    const ghMonths=g.monthlyContributions;
+    const flMonths=monthlyFlightsForModel(model);
+    const maxGh=Math.max(1,...ghMonths),peakGhIdx=ghMonths.indexOf(maxGh);
+    const maxFl=Math.max(0,...flMonths),peakFlIdx=flMonths.indexOf(maxFl);
+    const subtitleParts=[
+      `${peakGhIdx+1}月闭关峰值 ${fmt(maxGh)}`,
+      maxFl>0?`${peakFlIdx+1}月 ${maxFl} 段飞行不断更`:'',
+    ].filter(Boolean).join(' · ');
+    body+=t(124,554,'创造 × 飞行逐月双节律',{size:24,weight:700});
+    body+=t(1076,554,subtitleParts,{size:19,color:p.muted,anchor:'end',width:580});
+
+    const baseY=736,maxH=132;
+    body+=line(`M124 ${baseY} H1076`,p.frame,1.3);
+    ghMonths.forEach((v,i)=>{
+      const bx=134+i*79,cx=bx+22;
+      const bh=v>0?Math.max(12,Math.round((v/maxGh)*maxH)):4,by=baseY-bh;
+      const isPeak=v>0&&v===maxGh;
+      body+=rect(bx,by,44,bh,isPeak?p.accent:v>0?p.ink:p.frame,'rx="6"');
+      if(v>0)body+=t(cx,by-8,fmtCompactCount(v),{size:16.5,font:p.sans,weight:700,color:isPeak?p.accent:p.ink,anchor:'middle'});
+      const fl=flMonths[i]||0;
+      if(fl>0){
+        const isFlPeak=fl===maxFl&&maxFl>0;
+        const badgeFill=isFlPeak?'rgba(200,83,47,0.16)':'rgba(154,118,67,0.14)';
+        const badgeCol=isFlPeak?p.accent:p.gold;
+        body+=rect(cx-24,baseY+12,48,26,badgeFill,'rx="8"');
+        body+=t(cx,baseY+30,`${fl}飞`,{size:15.5,font:p.sans,weight:700,color:badgeCol,anchor:'middle'});
+      }else{
+        body+=t(cx,baseY+30,'·',{size:20,color:p.muted,anchor:'middle',opacity:0.45});
+      }
+      body+=t(cx,baseY+66,`${i+1}月`,{size:18,color:p.muted,weight:600,anchor:'middle'});
+    });
+    body+=t(124,832,'上柱：每月 GitHub 全口径贡献   ·   下签：同月飞行航段（闭关蓄力与高密远行交替呼吸）',{size:17,color:p.muted,width:952});
+  }
+
+  // Panel 2: Two GitHub × Travel Micro-Story Cards (y=870..1076)
+  const leftCardX=84,rightCardX=612,cardW=504,cardY=870,cardH=206;
+  body+=rect(leftCardX,cardY,cardW,cardH,p.panel,`rx="16" stroke="${p.panelStroke}" stroke-width="1.4"`);
+  body+=t(leftCardX+28,cardY+40,'01 / STREAK & SINGLE PAUSE',{size:15.5,font:p.mono,color:p.accent,weight:700,spacing:1.4});
+  if(span){
+    const pct=((span.activeDays/Math.max(1,span.spanDays))*100).toFixed(1);
+    body+=t(leftCardX+28,cardY+84,`${span.activeDays} / ${span.spanDays} 天在线（${pct}%）`,{size:27,weight:700,width:448});
+    const pauseStory=span.pauseDate
+      ?`${g.longestStreakDays||0} 天连击后仅 ${fmtShort(span.pauseDate)} 在${span.pausePlace||'旅途'}留白 1 天，次日返程即续 ${span.currentStreakDays||0} 天连击。`
+      :`自 ${fmtShort(span.from)} 点燃引擎以来连续保持高密度节奏，连跨洲红眼航班日也未曾断火。`;
+    body+=d.rows(leftCardX+28,cardY+128,wrap(pauseStory,21).slice(0,2),{size:20.5,color:p.muted,width:448},32);
+  }else{
+    body+=t(leftCardX+28,cardY+84,`最长连续活跃 ${fmt(g.longestStreakDays||0)} 天`,{size:27,weight:700,width:448});
+    body+=d.rows(leftCardX+28,cardY+128,wrap(`全年 ${fmt(g.activeDays||0)} 个活跃日持续提交，把创造变成稳定的日常节律。`,21).slice(0,2),{size:20.5,color:p.muted,width:448},32);
+  }
+
+  body+=rect(rightCardX,cardY,cardW,cardH,p.panel,`rx="16" stroke="${p.panelStroke}" stroke-width="1.4"`);
+  body+=t(rightCardX+28,cardY+38,'02 / BORN ON THE ROAD',{size:15.5,font:p.mono,color:p.accent,weight:700,spacing:1.4});
+  if(g.bornOnRoad?.length){
+    body+=t(rightCardX+28,cardY+78,'从旅途现场长出的仓库',{size:26,weight:700,width:448});
+    g.bornOnRoad.slice(0,3).forEach((r,ri)=>{
+      const ry=cardY+116+ri*31;
+      const lineText=`${fmtShort(r.date)}  ${r.name}${r.context?` · ${r.context.trim()}`:''}`;
+      body+=t(rightCardX+28,ry,lineText,{size:18.5,color:p.muted,width:448});
+    });
+  }else if(road?.burstDays){
+    body+=t(rightCardX+28,cardY+84,`高密出行 ${road.burstActiveDays}/${road.burstDays} 天不断更`,{size:27,weight:700,width:448});
+    body+=d.rows(rightCardX+28,cardY+128,wrap(`密集飞行窗口累计完成 ${fmt(road.burstContributions)} 次贡献，云端与地面无缝衔接。`,21).slice(0,2),{size:20.5,color:p.muted,width:448},32);
+  }else{
+    body+=t(rightCardX+28,cardY+84,`${fmt(g.repositoriesWithCommits||0)} 个仓库向多域生长`,{size:27,weight:700,width:448});
+    body+=d.rows(rightCardX+28,cardY+128,wrap('把科研方法、基础设施与生活工具逐一沉淀为可复用系统。',21).slice(0,2),{size:20.5,color:p.muted,width:448},32);
+  }
+
+  // Panel 3: Bottom Dark AI Collaboration & Flagship Ecosystem Card (y=1100..1444)
+  body+=rect(84,1100,1032,344,'#101B29','rx="18"');
+  body+=t(124,1152,'TOKSCALE · AI COLLABORATION',{size:18,font:p.mono,color:'#D4AF7A',spacing:2.2});
+  const aiSnapRight=known(a.cacheReadPercent)?`${a.cacheReadPercent}% CACHE READ  ·  ${model.year} SNAPSHOT`:`${model.year} SNAPSHOT`;
+  body+=t(1076,1152,aiSnapRight,{size:17,font:p.mono,color:'#8FA3B5',anchor:'end'});
   const aiSec=model.sections.find(s=>s.id==='ai');
   const aiVal=aiSec?.metrics?.[0]?.value||(a.totalTokens>=1e8?fmt(Math.round(a.totalTokens/1e8)):fmt(a.totalTokens||0));
   const aiUnit=aiSec?.metrics?.[0]?.unit||(a.totalTokens>=1e8?'亿 Token':'Token');
-  body+=`<text x="126" y="1155" fill="#F4EFE6" font-family="${p.number}" font-size="120">${esc(aiVal)}<tspan dx="16" font-family="${p.body}" font-size="34" font-weight="600" fill="#D4AF7A">${esc(aiUnit)}</tspan></text>`;
-  body+=d.rows(126,1250,wrap(`与 AI 并肩完成 ${fmt(g.repositoriesWithCommits||0)} 个仓库的迭代与交付——让长上下文成为真正的复利。`,28),{size:26,color:'#8FA3B5',width:948},40);
+  body+=`<text x="124" y="1272" fill="#F4EFE6" font-family="${p.number}" font-size="108">${esc(aiVal)}<tspan dx="16" font-family="${p.body}" font-size="32" font-weight="600" fill="#D4AF7A">${esc(aiUnit)}</tspan></text>`;
+  if(g.topRepositories?.length){
+    const topLine=`主力引擎：${g.topRepositories.slice(0,3).map(r=>`${r.name} (${fmt(r.commits)})`).join('  ·  ')}`;
+    body+=t(124,1340,topLine,{size:21.5,color:'#D4AF7A',width:952});
+    body+=t(124,1386,`与 AI 并肩驱动 ${fmt(g.repositoriesWithCommits||0)} 个活跃仓库交付——把旅途灵感与实验室构想全部写进现实。`,{size:21.5,color:'#8FA3B5',width:952});
+  }else{
+    body+=d.rows(124,1342,wrap(`与 AI 并肩完成 ${fmt(g.repositoriesWithCommits||0)} 个仓库的迭代与交付——让长上下文成为真正的复利。`,30),{size:23,color:'#8FA3B5',width:952},38);
+  }
   return body;
 }
 
@@ -527,37 +661,88 @@ function horizons(model,page,p,d){
   return body;
 }
 
-// Legacy/fallback card renderers (kept cohesive with Editorial Atlas palette)
+// Creation-theme & fallback card renderers (enriched when GitHub story fields exist)
 function github(model,page,p,d){
   const {t,line,rect,pill}=d,g=model.github||{},metrics=page.section.metrics;
+  const hasMonthly=Array.isArray(g.monthlyContributions)&&g.monthlyContributions.length===12;
   let body=pill(84,180,'GITHUB CONTRIBUTIONS');
-  body+=d.rows(84,310,['把想法','写进现实。'],{size:82,weight:700},106);
-  body+=rect(84,520,1032,370,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
-  body+=t(600,745,metrics[1].value,{size:210,font:p.number,anchor:'middle',width:920});
-  body+=t(600,835,'次提交贡献',{size:42,color:p.muted,anchor:'middle'});
-  body+=line('M84 980 H1116',p.frame,1.4);
-  body+=t(84,1165,metrics[0].value,{size:148,font:p.number,width:450});
-  body+=t(84,1245,'天活跃',{size:38,color:p.muted});
-  if(known(g.repositoriesWithCommits)){
-    body+=t(680,1165,fmt(g.repositoriesWithCommits),{size:148,font:p.number,color:p.accent,width:430});
-    body+=t(680,1245,'个仓库有提交',{size:38,color:p.muted,width:430});
+  if(!hasMonthly){
+    body+=d.rows(84,310,['把想法','写进现实。'],{size:82,weight:700},106);
+    body+=rect(84,520,1032,370,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
+    body+=t(600,745,metrics[1].value,{size:210,font:p.number,anchor:'middle',width:920});
+    body+=t(600,835,'次提交贡献',{size:42,color:p.muted,anchor:'middle'});
+    body+=line('M84 980 H1116',p.frame,1.4);
+    body+=t(84,1165,metrics[0].value,{size:148,font:p.number,width:450});
+    body+=t(84,1245,'天活跃',{size:38,color:p.muted});
+    if(known(g.repositoriesWithCommits)){
+      body+=t(680,1165,fmt(g.repositoriesWithCommits),{size:148,font:p.number,color:p.accent,width:430});
+      body+=t(680,1245,'个仓库有提交',{size:38,color:p.muted,width:430});
+    }
+    return body;
   }
+  body+=t(84,308,'从破土到爆发的创造曲线',{size:60,weight:700,width:1032});
+  body+=`<text x="84" y="476" fill="${p.ink}" font-family="${p.number}" font-size="146">${esc(metrics[1].value)}<tspan dx="18" font-family="${p.body}" font-size="36" font-weight="700" fill="${p.muted}">次提交</tspan></text>`;
+  const subParts=[
+    known(g.totalContributions)?`全口径 ${fmt(g.totalContributions)} 次贡献`:'',
+    known(g.pullRequests)?`${fmt(g.pullRequests)} 个 PR`:'',
+    g.peakDay?`单日最高 ${fmtShort(g.peakDay.date)}（${fmt(g.peakDay.contributions)} 次）`:'',
+  ].filter(Boolean).join(' · ');
+  if(subParts)body+=t(84,544,subParts,{size:28,color:p.muted,width:1032});
+  body+=line('M84 606 H1116',p.frame,1.4);
+
+  const ghMonths=g.monthlyContributions,maxGh=Math.max(1,...ghMonths),peakIdx=ghMonths.indexOf(maxGh);
+  body+=t(84,686,'逐月 GitHub 贡献轨迹',{size:32,weight:700});
+  body+=t(1116,686,`${peakIdx+1}月峰值 ${fmt(maxGh)} 次`,{size:24,color:p.accent,weight:700,anchor:'end'});
+  const baseY=1280,maxH=480;
+  body+=line(`M84 ${baseY} H1116`,p.frame,1.4);
+  ghMonths.forEach((v,i)=>{
+    const bx=98+i*85,bh=v>0?Math.max(20,Math.round((v/maxGh)*maxH)):8,by=baseY-bh;
+    const isPeak=v>0&&v===maxGh;
+    body+=rect(bx,by,52,bh,isPeak?p.accent:v>0?p.ink:p.frame,'rx="8"');
+    if(v>0)body+=t(bx+26,by-14,fmtCompactCount(v),{size:22,font:p.sans,weight:700,color:isPeak?p.accent:p.ink,anchor:'middle'});
+    body+=t(bx+26,baseY+42,`${i+1}月`,{size:22,color:p.muted,weight:600,anchor:'middle'});
+  });
   return body;
 }
 
 function rhythm(model,page,p,d){
-  const {t,line,rect,pill}=d,days=model.github.longestStreakDays;
+  const {t,line,rect,pill}=d,days=model.github.longestStreakDays,span=model.github.activeSpan;
   let body=pill(84,180,'CONSISTENCY');
-  body+=d.rows(84,310,['把持续','变成习惯。'],{size:82,weight:700},106);
-  body+=t(84,820,fmt(days),{size:320,font:p.number,color:p.accent,width:840});
-  body+=t(1116,810,'天',{size:68,anchor:'end',color:p.muted});
-  body+=t(84,920,'最长连续活跃',{size:44,weight:600});
-  const pct=Math.min(100,Math.max(4,(days/365)*100));
-  body+=rect(84,1040,1032,24,p.frame,'rx="12"');
-  body+=rect(84,1040,1032*(pct/100),24,p.accent,'rx="12"');
-  body+=line('M84 1240 H1116',p.frame,1.4);
-  body+=t(84,1325,`${Math.floor(days/7)} 周${days%7?`又 ${days%7} 天`:''}`,{size:40,color:p.muted});
-  body+=t(1116,1325,`${days} / 365 DAYS`,{size:26,font:p.mono,color:p.muted,anchor:'end'});
+  if(!span){
+    body+=d.rows(84,310,['把持续','变成习惯。'],{size:82,weight:700},106);
+    body+=t(84,820,fmt(days),{size:320,font:p.number,color:p.accent,width:840});
+    body+=t(1116,810,'天',{size:68,anchor:'end',color:p.muted});
+    body+=t(84,920,'最长连续活跃',{size:44,weight:600});
+    const pct=Math.min(100,Math.max(4,(days/365)*100));
+    body+=rect(84,1040,1032,24,p.frame,'rx="12"');
+    body+=rect(84,1040,1032*(pct/100),24,p.accent,'rx="12"');
+    body+=line('M84 1240 H1116',p.frame,1.4);
+    body+=t(84,1325,`${Math.floor(days/7)} 周${days%7?`又 ${days%7} 天`:''}`,{size:40,color:p.muted});
+    body+=t(1116,1325,`${days} / 365 DAYS`,{size:26,font:p.mono,color:p.muted,anchor:'end'});
+    return body;
+  }
+  body+=t(84,308,`${span.spanDays} 天里，只留白了 1 天`,{size:62,weight:700,width:1032});
+  body+=t(84,382,`自 ${fmtShort(span.from)} 点燃引擎至 ${fmtShort(span.to)}，出勤率达 ${((span.activeDays/Math.max(1,span.spanDays))*100).toFixed(1)}%。`,{size:28,color:p.muted,width:1032});
+  body+=t(84,685,fmt(days),{size:250,font:p.number,color:p.accent,width:760});
+  body+=t(84,768,'天最长连续活跃（横跨春夏秋与跨洲远行）',{size:32,weight:600,width:1032});
+
+  const barX=84,barY=860,barW=1032,barH=30;
+  const s1W=Math.round(barW*(days/Math.max(1,span.spanDays)));
+  const gapW=16;
+  const s2W=Math.max(24,barW-s1W-gapW);
+  body+=rect(barX,barY,s1W,barH,p.accent,'rx="10"');
+  body+=rect(barX+s1W+4,barY-6,8,barH+12,p.gold,'rx="4"');
+  body+=rect(barX+s1W+gapW,barY,s2W,barH,p.ink,'rx="10"');
+  body+=t(barX,barY+66,`${days} 天连击`,{size:23,color:p.accent,weight:700});
+  if(span.pauseDate)body+=t(barX+s1W+8,barY-20,`唯一留白 ${fmtShort(span.pauseDate)}`,{size:21,color:p.gold,weight:700,anchor:'middle'});
+  if(span.currentStreakDays)body+=t(1116,barY+66,`续接 ${span.currentStreakDays} 天连击`,{size:23,color:p.ink,weight:700,anchor:'end'});
+
+  if(span.pauseDate){
+    body+=rect(84,1020,1032,250,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
+    body+=t(124,1082,`THE SINGLE PAUSE DAY  ·  ${span.pauseDate}`,{size:19,font:p.mono,color:p.gold,weight:700,spacing:2});
+    body+=t(124,1148,span.pausePlace?`在 ${span.pausePlace} 合上电脑的一天`:'唯一合上电脑的一天',{size:38,weight:700,width:952});
+    body+=t(124,1212,'跨洲时差与连飞 3.5 万公里都没能打断连击，唯独把这一天完整留给了旅途现场。',{size:25,color:p.muted,width:952});
+  }
   return body;
 }
 
@@ -585,23 +770,67 @@ function cache(model,page,p,d){
 }
 
 function active(model,page,p,d){
-  const {t,line,pill}=d;
-  let body=pill(84,180,'ACTIVE DAYS');
-  body+=d.rows(84,320,['有贡献','记录的','日子。'],{size:86,weight:700},116);
-  body+=line('M520 260 V1260',p.accent,2.5);
-  body+=t(1116,960,fmt(model.github.activeDays),{size:290,font:p.number,anchor:'end',width:550});
-  body+=t(1116,1065,'天活跃',{size:54,color:p.muted,anchor:'end'});
+  const {t,line,rect,pill}=d,g=model.github||{},road=g.onRoad;
+  let body=pill(84,180,road?'ACTIVE ON THE MOVE':'ACTIVE DAYS');
+  if(!road){
+    body+=d.rows(84,320,['有贡献','记录的','日子。'],{size:86,weight:700},116);
+    body+=line('M520 260 V1260',p.accent,2.5);
+    body+=t(1116,960,fmt(g.activeDays),{size:290,font:p.number,anchor:'end',width:550});
+    body+=t(1116,1065,'天活跃',{size:54,color:p.muted,anchor:'end'});
+    return body;
+  }
+  body+=t(84,308,'云端与在途，从未掉线',{size:62,weight:700,width:1032});
+  body+=`<text x="84" y="520" fill="${p.ink}" font-family="${p.number}" font-size="180">${esc(fmt(g.activeDays))}<tspan dx="20" font-family="${p.body}" font-size="40" font-weight="700" fill="${p.muted}">个活跃贡献日</tspan></text>`;
+  body+=line('M84 600 H1116',p.frame,1.4);
+
+  body+=rect(84,660,496,320,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
+  body+=t(124,724,'FLIGHT-DAY RESILIENCE',{size:18,font:p.mono,color:p.accent,weight:700,spacing:1.8});
+  body+=t(124,845,`${road.activeFlightDays} / ${road.flightDays}`,{size:104,font:p.number,color:p.accent,width:420});
+  body+=t(124,918,`起降航班日保持提交（累计 ${fmt(road.flightDayContributions)} 次）`,{size:23,color:p.muted,width:420});
+
+  if(road.burstDays){
+    body+=rect(620,660,496,320,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
+    body+=t(660,724,'PEAK TRAVEL SPRINT',{size:18,font:p.mono,color:p.gold,weight:700,spacing:1.8});
+    body+=t(660,845,`${road.burstActiveDays} / ${road.burstDays}`,{size:104,font:p.number,color:p.ink,width:420});
+    body+=t(660,918,`高密远行窗口全勤（累计 ${fmt(road.burstContributions)} 次）`,{size:23,color:p.muted,width:420});
+  }
+  if(g.bornOnRoad?.length){
+    body+=rect(84,1030,1032,290,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.4"`);
+    body+=t(124,1090,'REPOSITORIES BORN FROM TRAVEL',{size:18,font:p.mono,color:p.muted,spacing:2});
+    g.bornOnRoad.slice(0,3).forEach((r,i)=>{
+      const ry=1156+i*52;
+      body+=t(124,ry,fmtShort(r.date),{size:22,font:p.mono,color:p.accent,weight:700});
+      body+=t(240,ry,r.name,{size:26,font:p.mono,weight:700,width:340});
+      body+=t(600,ry,r.context,{size:24,color:p.muted,width:476});
+    });
+  }
   return body;
 }
 
 function repositories(model,page,p,d){
-  const {t,rect,pill}=d,count=model.github.repositoriesWithCommits;
+  const {t,rect,pill}=d,count=model.github.repositoriesWithCommits,tops=model.github.topRepositories;
   let body=pill(84,180,'REPOSITORIES');
-  body+=t(84,310,'创造，向不同方向生长。',{size:66,weight:700,width:1032});
-  body+=t(600,660,fmt(count),{size:280,font:p.number,anchor:'middle',width:1000});
-  body+=t(600,760,'个仓库有提交贡献',{size:44,color:p.muted,anchor:'middle'});
-  const columns=Math.max(1,Math.ceil(Math.sqrt(Math.min(count,100))*1.6)),step=Math.min(62,1020/columns);
-  for(let i=0;i<Math.min(count,100);i++)body+=rect(90+i%columns*step,890+Math.floor(i/columns)*58,step-14,40,i%4===0?p.accent:p.ink,'rx="6" opacity="0.85"');
+  if(!tops?.length){
+    body+=t(84,310,'创造，向不同方向生长。',{size:66,weight:700,width:1032});
+    body+=t(600,660,fmt(count),{size:280,font:p.number,anchor:'middle',width:1000});
+    body+=t(600,760,'个仓库有提交贡献',{size:44,color:p.muted,anchor:'middle'});
+    const columns=Math.max(1,Math.ceil(Math.sqrt(Math.min(count,100))*1.6)),step=Math.min(62,1020/columns);
+    for(let i=0;i<Math.min(count,100);i++)body+=rect(90+i%columns*step,890+Math.floor(i/columns)*58,step-14,40,i%4===0?p.accent:p.ink,'rx="6" opacity="0.85"');
+    return body;
+  }
+  body+=t(84,308,`${fmt(count)} 个活跃仓库的生态版图`,{size:60,weight:700,width:1032});
+  const newNote=known(model.github.newRepositories)?`年内新建 ${fmt(model.github.newRepositories)} 个仓库 · 前 8 大主力仓库提交分布`:'主力仓库提交贡献排行';
+  body+=t(84,376,newNote,{size:27,color:p.muted,width:1032});
+  const shown=tops.slice(0,8),maxC=Math.max(1,shown[0]?.commits||1);
+  shown.forEach((r,i)=>{
+    const y=456+i*116;
+    body+=rect(84,y,1032,96,p.panel,`rx="14" stroke="${p.panelStroke}" stroke-width="1.2"`);
+    body+=t(118,y+42,r.name,{size:27,font:p.mono,weight:700,width:480});
+    if(r.language)body+=t(118,y+74,`${r.language}${r.createdAt?` · 建于 ${r.createdAt}`:''}`,{size:18,color:p.muted});
+    const barMaxW=380,bw=Math.max(16,Math.round((r.commits/maxC)*barMaxW));
+    body+=rect(560,y+36,bw,22,i<3?p.accent:p.gold,'rx="6"');
+    body+=t(1082,y+56,fmt(r.commits),{size:34,font:p.number,color:i<3?p.accent:p.ink,anchor:'end'});
+  });
   return body;
 }
 
@@ -744,12 +973,14 @@ function projects(model,page,p,d){
   let body=pill(84,180,'PROJECTS');
   body+=t(84,310,'这一年的作品',{size:72,weight:700});
   const items=model.projects.slice(0,4),gap=960/Math.max(1,items.length);
+  const dense=items.length>2;
+  const maxRows=Math.max(2,Math.floor((gap-(dense?110:160))/(dense?38:48)));
   items.forEach((project,i)=>{
-    const y=410+i*gap,rows=wrap(project.description,24);
-    if(rows.length>Math.floor((gap-160)/48))throw new Error('这一页内容过长；请缩短年度片段或作品说明');
+    const y=410+i*gap,rows=wrap(project.description,dense?32:24);
+    if(rows.length>maxRows)throw new Error('这一页内容过长；请缩短年度片段或作品说明');
     body+=rect(84,y,1032,gap-24,p.panel,`rx="16" stroke="${p.panelStroke}" stroke-width="1.4"`);
-    body+=t(120,y+64,project.name,{size:items.length>2?46:58,weight:700,width:960});
-    body+=d.rows(120,y+128,rows,{size:32,color:p.muted,width:960},46);
+    body+=t(120,y+(dense?58:64),project.name,{size:dense?42:58,weight:700,width:960});
+    body+=d.rows(120,y+(dense?112:128),rows,{size:dense?26:32,color:p.muted,width:960},dense?36:46);
   });
   return body;
 }

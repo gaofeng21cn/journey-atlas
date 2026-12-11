@@ -70,7 +70,7 @@ export async function main(argv = process.argv.slice(2)) {
     process.stdout.write(JSON.stringify({ package_id: packageManifest.identity.id, display_name: packageManifest.identity.name['en-US'], version: packageManifest.identity.version, runtime_root: packageRoot }) + '\n'); return;
   }
   if (['help', '--help'].includes(command)) {
-    process.stdout.write('Journey Atlas\n  node journey-atlas.mjs --workspace <directory> <init|import|import-external|status|check|trace|update|receipt|build|site|annual|review|city-geography|verify> [options]\n  node journey-atlas.mjs import-external --format <flighty-csv|apple-photos-json|cn-rail-air-json> --input <file> [--output <candidate-bundle.json>]\n  node journey-atlas.mjs mcp\n  review --year <year> --theme life|travel|creation --style atlas|paper|night|blueprint --format single|story [--include-planned]\n  node journey-atlas.mjs setup [--browser]\n  node journey-atlas.mjs version\n\nThe selected package supplies code. The workspace supplies private configuration and data.\n'); return;
+    process.stdout.write('Journey Atlas\n  node journey-atlas.mjs --workspace <directory> <init|import|import-external|status|check|trace|update|receipt|build|site|annual|review|github-sync|city-geography|verify> [options]\n  node journey-atlas.mjs import-external --format <flighty-csv|apple-photos-json|cn-rail-air-json> --input <file> [--output <candidate-bundle.json>]\n  node journey-atlas.mjs mcp\n  review --year <year> --theme life|travel|creation --style atlas|paper|night|blueprint --format single|story [--include-planned]\n  github-sync --year <year> [--as-of <YYYY-MM-DD>] [--dry-run]\n  node journey-atlas.mjs setup [--browser]\n  node journey-atlas.mjs version\n\nThe selected package supplies code. The workspace supplies private configuration and data.\n'); return;
   }
   if (command === 'mcp') {
     await run(process.execPath, ['mcp-app-server.mjs', ...args]);
@@ -91,6 +91,7 @@ export async function main(argv = process.argv.slice(2)) {
     trace: ['scripts/passport.mjs', 'trace'], update: ['scripts/passport.mjs', 'update'],
     receipt: ['scripts/passport.mjs', 'receipt'], build: ['scripts/passport.mjs', 'build'],
     site: ['scripts/site.mjs'], annual: ['scripts/render-annual.mjs'], review: ['scripts/render-year-review.mjs'], verify: ['scripts/verify-all.mjs'],
+    'github-sync': ['scripts/sync-github-annual.mjs'],
     'city-geography': ['scripts/fetch-city-geography.mjs'],
   }[command];
   if (!entry) throw new Error(`Unknown command: ${command}`);

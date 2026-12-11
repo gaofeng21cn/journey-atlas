@@ -97,11 +97,61 @@ function storyPages(model,{strict=true}={}){
     {id:'closing',kind:'story',title:'这一年的坐标',lines:[model.title]}];
 }
 
+function normalizeRichGitHub(g){
+  if(!g)return null;
+  const intKeys=['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays','totalContributions','restrictedContributions','pullRequests','newRepositories'];
+  const out=Object.fromEntries(intKeys.filter(k=>present(g[k])).map(k=>[k,g[k]]));
+  if(Array.isArray(g.monthlyContributions)&&g.monthlyContributions.length===12&&g.monthlyContributions.every(present)){
+    out.monthlyContributions=g.monthlyContributions.map(n=>Math.round(n));
+  }
+  if(g.peakDay&&present(g.peakDay.contributions)&&g.peakDay.date){
+    out.peakDay={date:String(g.peakDay.date),contributions:Math.round(g.peakDay.contributions)};
+  }
+  if(g.activeSpan&&present(g.activeSpan.spanDays)&&present(g.activeSpan.activeDays)){
+    out.activeSpan={
+      from:String(g.activeSpan.from||''),
+      to:String(g.activeSpan.to||''),
+      spanDays:Math.round(g.activeSpan.spanDays),
+      activeDays:Math.round(g.activeSpan.activeDays),
+      ...(present(g.activeSpan.currentStreakDays)?{currentStreakDays:Math.round(g.activeSpan.currentStreakDays)}:{}),
+      ...(g.activeSpan.pauseDate?{pauseDate:String(g.activeSpan.pauseDate)}:{}),
+      ...(g.activeSpan.pausePlace?{pausePlace:String(g.activeSpan.pausePlace)}:{}),
+    };
+  }
+  if(g.onRoad&&present(g.onRoad.flightDays)&&present(g.onRoad.activeFlightDays)){
+    out.onRoad={
+      flightDays:Math.round(g.onRoad.flightDays),
+      activeFlightDays:Math.round(g.onRoad.activeFlightDays),
+      flightDayContributions:present(g.onRoad.flightDayContributions)?Math.round(g.onRoad.flightDayContributions):0,
+      ...(present(g.onRoad.burstDays)?{
+        burstFrom:String(g.onRoad.burstFrom||''),
+        burstTo:String(g.onRoad.burstTo||''),
+        burstDays:Math.round(g.onRoad.burstDays),
+        burstActiveDays:present(g.onRoad.burstActiveDays)?Math.round(g.onRoad.burstActiveDays):0,
+        burstContributions:present(g.onRoad.burstContributions)?Math.round(g.onRoad.burstContributions):0,
+      }:{}),
+    };
+  }
+  if(Array.isArray(g.topRepositories)&&g.topRepositories.length){
+    out.topRepositories=g.topRepositories
+      .filter(r=>r?.name&&present(r.commits))
+      .slice(0,8)
+      .map(r=>({name:String(r.name),commits:Math.round(r.commits),language:String(r.language||''),createdAt:String(r.createdAt||'')}));
+  }
+  if(Array.isArray(g.bornOnRoad)&&g.bornOnRoad.length){
+    out.bornOnRoad=g.bornOnRoad
+      .filter(r=>r?.name)
+      .slice(0,6)
+      .map(r=>({date:String(r.date||''),name:String(r.name),context:String(r.context||'')}));
+  }
+  return out;
+}
+
 export function createYearReview(view,{theme='life',style='atlas',format='single',profile={}}={}){
   if(!reviewThemes.some(t=>t.id===theme)||!reviewStyles.some(s=>s.id===style)||!reviewFormats.some(f=>f.id===format))throw new Error('请选择已有的年度主题、风格与形式');
   if(!Number.isInteger(view?.year))throw new Error('年度总结缺少有效年份');
   const g=profile.github,t=profile.tokscale,availableSections=[];
-  for(const [key,v]of Object.entries(g||{}))if(['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays'].includes(key)){
+  for(const [key,v]of Object.entries(g||{}))if(['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays','totalContributions','restrictedContributions','pullRequests','newRepositories'].includes(key)){
     nonnegative(v,`GitHub ${key}`);if(v!==undefined&&!Number.isInteger(v))throw new Error(`GitHub ${key} 须为非负整数`);
   }
   for(const key of ['totalTokens','cacheReadPercent'])nonnegative(t?.[key],`Tokscale ${key}`);
@@ -130,7 +180,7 @@ export function createYearReview(view,{theme='life',style='atlas',format='single
     countries:view.countries||[],
     newCountries:view.newCountries||[],
     newCities:view.newCities||[],
-    github:g?Object.fromEntries(['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays'].filter(k=>present(g[k])).map(k=>[k,g[k]])):null,
+    github:normalizeRichGitHub(g),
     ai:t?{totalTokens:t.totalTokens,cacheReadPercent:t.cacheReadPercent}:null,
     base:view.base,farthest:view.farthest,travelMetrics:view.metrics,
     destinations:(profile.destinations||view.cities?.map(c=>c.name)||[]).slice(0,5),
@@ -305,20 +355,59 @@ export function reviewPageSvg(model,pageIndex=0,{assets={}}={}){
 
   // Dual-Track Creation x AI dark footer strip (when GitHub or Tokscale present & not already rendered as main cards)
   if(chapters.length&&(model.github||model.ai)){
-    const fy=Math.min(1340,Math.max(yCursor,1290));
-    svg+=`<rect x="68" y="${fy}" width="1064" height="164" rx="14" fill="#101B29"/>`;
+    const g=model.github||{},a=model.ai||{},span=g.activeSpan,road=g.onRoad;
+    const hasRichStory=Boolean(span||road||g.bornOnRoad?.length||g.monthlyContributions?.length);
+    const boxH=hasRichStory?196:164;
+    const fy=Math.min(1504-boxH,Math.max(yCursor,hasRichStory?1282:1290));
+    const fit=(val,maxPx,baseSize)=>{
+      const u=[...String(val)].reduce((n,c)=>n+(/[\u0000-\u00ff]/u.test(c)?0.58:1.03),0);
+      return Number(Math.min(baseSize,maxPx/Math.max(1,u)).toFixed(2));
+    };
+    svg+=`<rect x="68" y="${fy}" width="1064" height="${boxH}" rx="14" fill="#101B29"/>`;
     if(model.github){
-      svg+=t(102,fy+40,'CREATION  ·  GITHUB',{size:14,fill:'#D4AF7A',font:monoFont,weight:700,spacing:2});
-      svg+=t(102,fy+96,`${fmt(model.github.commitContributions||0)} 次提交   ·   ${fmt(model.github.longestStreakDays||0)} 天连击`,{size:34,fill:'#F4EFE6',font:serifFont});
-      svg+=t(102,fy+134,`${fmt(model.github.activeDays||0)} 个活跃日 · ${fmt(model.github.repositoriesWithCommits||0)} 个仓库持续生长`,{size:17,fill:'#8FA3B5'});
+      svg+=t(98,fy+38,road?'CREATION × FLIGHT  ·  GITHUB':'CREATION  ·  GITHUB',{size:13.5,fill:'#D4AF7A',font:monoFont,weight:700,spacing:1.8});
+      if(Array.isArray(g.monthlyContributions)&&g.monthlyContributions.length===12){
+        const maxM=Math.max(1,...g.monthlyContributions);
+        g.monthlyContributions.forEach((v,mi)=>{
+          const bh=v>0?Math.max(3,Math.round((v/maxM)*22)):2;
+          const bx=456+mi*12,by=fy+41-bh;
+          const bCol=v===maxM?'#E88556':v>0?'#D4AF7A':'rgba(143,163,181,0.25)';
+          svg+=`<rect x="${bx}" y="${by}" width="8" height="${bh}" rx="2" fill="${bCol}"/>`;
+        });
+      }
+      const ghTitle=`${fmt(g.commitContributions||0)} 次提交   ·   ${fmt(g.longestStreakDays||0)} 天连击`;
+      svg+=t(98,fy+90,ghTitle,{size:fit(ghTitle,502,33),fill:'#F4EFE6',font:serifFont});
+      const baseMeta=`${fmt(g.activeDays||0)} 活跃日 · ${fmt(g.repositoriesWithCommits||0)} 仓生长${present(g.totalContributions)?` · 全口径 ${fmt(g.totalContributions)} 贡献`:''}`;
+      svg+=t(98,fy+128,baseMeta,{size:fit(baseMeta,502,16),fill:'#8FA3B5'});
+      if(hasRichStory){
+        const shortPlace=span?.pausePlace?span.pausePlace.replace(/^成都熊猫基地与/,'').split(' · ')[0].slice(0,4):'';
+        const pauseNote=span?.pauseDate?`（仅 ${fmtShort(span.pauseDate)}${shortPlace?` ${shortPlace}`:''}留白）`:'';
+        const line2=[
+          span?`${fmtShort(span.from)} 起 ${span.activeDays}/${span.spanDays} 天在线${pauseNote}`:'',
+          road?`${road.activeFlightDays}/${road.flightDays} 飞行日在线`:'',
+        ].filter(Boolean).join(' · ');
+        if(line2)svg+=t(98,fy+162,line2,{size:fit(line2,502,15.5),fill:'#D4AF7A'});
+      }
     }
     if(model.ai){
-      const ax=model.github?660:102;
-      if(model.github)svg+=`<path d="M628 ${fy+28} V${fy+136}" stroke="rgba(212,175,122,0.24)" stroke-width="1.2"/>`;
-      svg+=t(ax,fy+40,'AI COLLABORATION  ·  TOKSCALE',{size:14,fill:'#D4AF7A',font:monoFont,weight:700,spacing:2});
-      const aiVal=model.ai.totalTokens>=1e8?`${fmt(Math.round(model.ai.totalTokens/1e8))} 亿 Token`:`${fmt(model.ai.totalTokens)} Token`;
-      svg+=t(ax,fy+96,aiVal,{size:38,fill:'#F4EFE6',font:serifFont});
-      svg+=t(ax,fy+134,`与 AI 协同把想法写进现实 · ${model.year} 年度快照`,{size:17,fill:'#8FA3B5'});
+      const ax=model.github?654:98,maxRight=model.github?448:950;
+      if(model.github)svg+=`<path d="M624 ${fy+26} V${fy+boxH-26}" stroke="rgba(212,175,122,0.24)" stroke-width="1.2"/>`;
+      svg+=t(ax,fy+38,'AI COLLABORATION  ·  TOKSCALE',{size:13.5,fill:'#D4AF7A',font:monoFont,weight:700,spacing:1.8});
+      if(present(a.cacheReadPercent))svg+=t(1102,fy+38,`${a.cacheReadPercent}% CACHE`,{size:12.5,fill:'#8FA3B5',font:monoFont,anchor:'end',spacing:1.2});
+      const aiVal=a.totalTokens>=1e8?`${fmt(Math.round(a.totalTokens/1e8))} 亿 Token`:`${fmt(a.totalTokens)} Token`;
+      svg+=t(ax,fy+90,aiVal,{size:36,fill:'#F4EFE6',font:serifFont});
+      const aiLine1=road?.burstDays
+        ?`高密出行 ${road.burstActiveDays}/${road.burstDays} 天全程在线（${fmt(road.burstContributions)} 次贡献）`
+        :`与 AI 协同把想法写进现实 · ${model.year} 年度快照`;
+      svg+=t(ax,fy+128,aiLine1,{size:fit(aiLine1,maxRight,16),fill:'#8FA3B5'});
+      if(hasRichStory){
+        const bornList=g.bornOnRoad?.length
+          ?`旅途催生 ${g.bornOnRoad.slice(0,3).map(r=>r.name).join(' · ')}`
+          :g.topRepositories?.length
+            ?`主力引擎 ${g.topRepositories.slice(0,2).map(r=>r.name).join(' · ')}`
+            :'';
+        if(bornList)svg+=t(ax,fy+162,bornList,{size:fit(bornList,maxRight,15.5),fill:'#D4AF7A'});
+      }
     }
   }
 
