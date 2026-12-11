@@ -1,6 +1,6 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { csv, parseCsv } from './csv.mjs';
 import { WORKSPACE_ROOT, readJson } from './data.mjs';
 import { TABLES, UPDATE_DEFINITIONS } from './schema.mjs';
@@ -46,7 +46,9 @@ export async function resolveSource({vault,source,config,root=WORKSPACE_ROOT}={}
     files=layout.files||config.obsidianFiles||{};referenceRoots=layout.referenceRoots||['50_🌍旅行记录'];
   }else if(selected?.type==='csv-directory'&&selected.path){
     type='csv-directory';base=resolve(root,config.referenceRoot||root);
-    folder=resolve(base,selected.path);physicalPath(folder);files=selected.files||{};referenceRoots=selected.referenceRoots||['.'];
+    const baseCandidate=resolve(base,selected.path),rootCandidate=resolve(root,selected.path);
+    folder=!isAbsolute(selected.path)&&!existsSync(baseCandidate)&&existsSync(rootCandidate)?rootCandidate:baseCandidate;
+    physicalPath(folder);files=selected.files||{};referenceRoots=selected.referenceRoots||['.'];
   }else throw new Error('未配置数据源：请设置 dataSource.path，或提供 vault');
   if(!files||typeof files!=='object'||Array.isArray(files))throw new Error('来源 files 必须是文件映射');
   for(const name of Object.values(files))relativeName(name);
@@ -68,6 +70,7 @@ const PORTABLE_FILES = Object.freeze({
   [TABLES.cityMoves]: 'city-moves.csv', [TABLES.cityJourneys]: 'city-journeys.json', [TABLES.cityEvidence]: 'city-evidence.json',
   ['全旅程数据点-定位证据.json']: 'global-evidence.json',
 });
+const KNOWN_TABLE_NAMES = new Set([...Object.values(TABLES), '全旅程数据点-定位证据.json']);
 export function sourceFile(source,file){
   return relativeName(source.fileMap?.[file]||(!Array.isArray(source.files)&&source.files?.[file])||(source.type==='csv-directory'?PORTABLE_FILES[file]:null)||file);
 }
@@ -75,6 +78,13 @@ export const sourcePath=(source,file)=>boundedSourcePath(source.folder,sourceFil
 export function sourceReferencePath(source,link){
   const target=boundedSourcePath(source.base,link),physicalTarget=physicalPath(target),allowed=source.referenceRoots||(source.type==='obsidian'?['50_🌍旅行记录']:['.']);
   if(!allowed.some(name=>within(physicalPath(boundedSourcePath(source.base,name)),physicalTarget)))throw new Error('正文回链须位于允许的来源目录：'+link);
+  if(source.type==='csv-directory'&&!existsSync(target)){
+    const tableName=basename(link);
+    if(KNOWN_TABLE_NAMES.has(tableName)||(!Array.isArray(source.files)&&Object.hasOwn(source.files||{},tableName))){
+      const migrated=sourcePath(source,tableName);
+      if(existsSync(migrated))return migrated;
+    }
+  }
   return target;
 }
 

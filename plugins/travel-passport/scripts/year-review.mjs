@@ -20,5 +20,5 @@ export async function loadYearReview({year,asOf,includePlanned,theme,style,forma
   view.memory=resolveAnnualMemory(actual,curation.memory);
   const profile={...curation.review};
   if(profile.memory?.range)profile.memory=resolveAnnualMemory(actual,profile.memory);
-  return {model:createYearReview(view,{theme:theme||profile.theme||'life',style:style||profile.style||'paper',format:format||profile.format||'single',profile}),view,config,atlas,curation};
+  return {model:createYearReview(view,{theme:theme||profile.theme||'life',style:style||profile.style||'atlas',format:format||profile.format||'single',profile}),view,config,atlas,curation};
 }

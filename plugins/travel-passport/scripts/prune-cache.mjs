@@ -9,6 +9,7 @@ import {ROOT} from './data.mjs';
 export const CACHE_KINDS=Object.freeze({
   'public-geography':'Natural Earth 原始下载；由 fetch-geography.mjs 或 fetch-city-geography.mjs 重建',
   'public-tiles':'OpenFreeMap / OSM / GSI 公共地图瓦片；由 fetch-city-geography.mjs 重建',
+  'mobility-ledger':'全量移动定位对账缓存；由 loadGlobalMobility 按源数据 SHA-256 自动重建',
   'browser-checks':'最近一次独立浏览器检查的截图与诊断；由 site:test 重建',
   'visit-evidence':'地点证据预筛报告；由 audit-visit-evidence.mjs 重建，不含正式核定',
 });

@@ -16,12 +16,14 @@ import {passportAsset,prepareAsset} from './output-paths.mjs';
 import {writeCityReconstructions} from './city-reconstruction-output.mjs';
 import {buildReviewGallery} from './render-year-review.mjs';
 import {loadYearReview} from './year-review.mjs';
+import {loadPosterFontCss} from './poster-fonts.mjs';
 
 export async function buildSite({vault,output,atlas}={}) {
   const started=performance.now(),config=await readAtlasConfig();
   output=resolve(output||join(config.output||join(WORKSPACE_ROOT,'outputs'),'site'));
   const reconstructionOutput=output===resolve(join(config.output||join(WORKSPACE_ROOT,'outputs'),'site'))?join(output,'..','data'):join(output,'data');
-  const [data,template,css,bundle]=await Promise.all([
+  const [fontCss,data,template,css,bundle]=await Promise.all([
+    loadPosterFontCss(),
     prepareSiteData({vault,atlas,onCityDetails:detail=>writeCityReconstructions(detail,reconstructionOutput)}),readFile(join(ROOT,'src/site.html'),'utf8'),readFile(join(ROOT,'src/site.css'),'utf8'),
     build({entryPoints:[join(ROOT,'src/site-app.mjs')],bundle:true,write:false,minify:true,format:'iife',target:'es2022'})]);
   // City context is the largest part of a personal atlas. Keep the offline
@@ -35,7 +37,7 @@ export async function buildSite({vault,output,atlas}={}) {
   const defaultOutput=resolve(join(config.output||join(WORKSPACE_ROOT,'outputs'),'site'));
   const reviewRoot=output===defaultOutput?resolve(output,'..','annual-reviews'):join(output,'annual-reviews');
   const reviewHref=relative(output,join(reviewRoot,'index.html')).split(sep).join('/');
-  const html=template.replace('__YEAR_REVIEW_HREF__',()=>reviewHref).replace('__SITE_CSS__',()=>css).replace('__SITE_DATA__',()=>JSON.stringify(pageData).replace(/</g,'\\u003c'))
+  const html=template.replace('__YEAR_REVIEW_HREF__',()=>reviewHref).replace('__SITE_CSS__',()=>`${fontCss}\n${css}`).replace('__SITE_DATA__',()=>JSON.stringify(pageData).replace(/</g,'\\u003c'))
     .replace('__SITE_CONTEXTS__',()=>contextTags.join(''))
     .replace('__SITE_JS__',()=>bundle.outputFiles[0].text.replace(/<\/script/gi,'<\\/script'));
   await mkdir(output,{recursive:true});await writeFile(join(output,'index.html'),html);
@@ -61,10 +63,10 @@ export async function exportScopes({scope='all',output,vault,format='svg',data,f
   const config=await readAtlasConfig();data||=await prepareSiteData({vault});const engine=createScopeEngine(data);
   output=output|| (format==='png'?config.output:join(config.output,'site','passports'));await mkdir(output,{recursive:true});
   const ids=[...new Set((scope==='all'?data.scopes.filter(s=>!s.detailScopeId&&engine.isVisible(s.id)&&engine.query(s.id).places.length).map(s=>s.id):scope.split(',')).map(engine.resolve))];
-  let browser,page;if(format==='png'){const {chromium}=await import('playwright');browser=await chromium.launch({headless:true,...(process.env.PASSPORT_BROWSER_CHANNEL?{channel:process.env.PASSPORT_BROWSER_CHANNEL}:existsSync('/Applications/Google Chrome.app')?{channel:'chrome'}:{})});page=await browser.newPage({viewport:{width:1120,height:1494},deviceScaleFactor:2});}
+  let browser,page,fontCss='';if(format==='png'){const {chromium}=await import('playwright');fontCss=await loadPosterFontCss();browser=await chromium.launch({headless:true,...(process.env.PASSPORT_BROWSER_CHANNEL?{channel:process.env.PASSPORT_BROWSER_CHANNEL}:existsSync('/Applications/Google Chrome.app')?{channel:'chrome'}:{})});page=await browser.newPage({viewport:{width:1120,height:1494},deviceScaleFactor:2});}
   const start=performance.now();try{for(const id of ids){const view={...engine.query(id),...flowStyle?{flowStyle}:{}},name=view.scope.name.replace(/[\/\\:]/g,'-'),svg=passportSvg(data,engine,view);
     if(format==='svg')await writeFile(join(output,name+'旅行护照-分享.svg'),svg);
-    else{await page.setContent('<style>html,body{margin:0;width:1120px;height:1494px;overflow:hidden}</style>'+svg);await page.evaluate(()=>document.fonts.ready);const path=await prepareAsset(passportAsset(output,{kind:view.scope.detailKind==='province'?'region':view.scope.cityId?'city':'region',name,country:view.scope.countries?.[0]}));await page.screenshot({path});}
+    else{await page.setContent(`<style>${fontCss}\nhtml,body{margin:0;width:1120px;height:1494px;overflow:hidden;background:#0E1724}</style>`+svg);await page.evaluate(()=>document.fonts.ready);const path=await prepareAsset(passportAsset(output,{kind:view.scope.detailKind==='province'?'region':view.scope.cityId?'city':'region',name,country:view.scope.countries?.[0]}));await page.screenshot({path});}
   }}finally{await browser?.close();}
   const report={exported:ids.length,ms:Math.round(performance.now()-start),output};console.log(JSON.stringify(report,null,2));return report;
 }

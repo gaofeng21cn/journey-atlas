@@ -142,3 +142,22 @@ test('public update preview, apply and receipt preserve mapped source ownership'
   assert.equal(cli(config,'status').build.state,'fresh');
   await assert.rejects(readFile(join(f.folder,TABLES.cityJourneys)),{code:'ENOENT'});
 });
+
+test('decoupled workspace resolves workspace-relative source dir and migrated table back-references safely',async t=>{
+  const workspace=await mkdtemp(join(tmpdir(),'travel-decoupled-ws-'));
+  const vault=await mkdtemp(join(tmpdir(),'travel-decoupled-vault-'));
+  t.after(async()=>{await rm(workspace,{recursive:true,force:true});await rm(vault,{recursive:true,force:true});});
+  await mkdir(join(workspace,'data/source'),{recursive:true});
+  await mkdir(join(vault,'50_🌍旅行记录/51_行程'),{recursive:true});
+  await writeFile(join(vault,'50_🌍旅行记录/51_行程/note.md'),'Prose note\n');
+  for(const def of Object.values(UPDATE_DEFINITIONS))await writeFile(join(workspace,'data/source',def.file),csv([],def.headers));
+  await writeFile(join(workspace,'data/source',TABLES.visitCandidates),csv([],['地点编号']));
+  await writeFile(join(workspace,'data/source',TABLES.cityJourneys),'[]\n');
+  await writeFile(join(workspace,'data/source',TABLES.cityEvidence),'{}\n');
+  const files=Object.fromEntries(Object.values(TABLES).map(file=>[file,file]));
+  const config={referenceRoot:vault,dataSource:{type:'csv-directory',path:'data/source',files,referenceRoots:['50_🌍旅行记录']},coverage:[],output:join(workspace,'outputs')};
+  const source=await resolveSource({root:workspace,config});
+  assert.equal(source.folder,join(workspace,'data/source'));
+  await validateLinks(source.base,[{'关联正文':'50_🌍旅行记录/51_行程/note.md；50_🌍旅行记录/53_整理说明/'+TABLES.visitCandidates}],{root:workspace,source});
+  await assert.rejects(validateLinks(source.base,[{'关联正文':'../outside/'+TABLES.visitCandidates}],{root:workspace,source}),/路径无效|允许的来源目录/);
+});

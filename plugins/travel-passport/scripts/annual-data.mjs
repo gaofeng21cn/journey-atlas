@@ -1,6 +1,7 @@
 import {dateBounds,greatCircleKm} from './travel-layers.mjs';
 import {isRecordedMovement} from '../src/route-semantics.mjs';
 import {travelTime} from '../src/transport-time.mjs';
+import {extractAnnualHighlights} from './annual-highlights.mjs';
 
 const planned=r=>[r.status,r.occurrenceStatus,r.review?.conclusion].some(s=>['计划','计划航班','待飞'].includes(s));
 const startOf=r=>r.startDate||String(r.date||'').match(/\d{4}(?:-\d{2}(?:-\d{2})?)?/)?.[0]||'';
@@ -97,11 +98,13 @@ export function annualView(atlas,{year,asOf=`${year}-12-31`,basePlaceId,placeGro
   }
   const revisits=[...tripCountries].map(([country,trips])=>({country,trips:trips.size})).sort((a,b)=>b.trips-a.trips);
   const observedDates=actualRoutes.map(r=>r.endDate||startOf(r)).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d<=end).sort();
-  return {year,asOf:end,dataThrough:observedDates.at(-1)||end,base:{id:base.id,name:base.name,lat:base.lat,lon:base.lon},supplementalVisits,
+  const result={year,asOf:end,dataThrough:observedDates.at(-1)||end,base:{id:base.id,name:base.name,country:base.country,lat:base.lat,lon:base.lon},supplementalVisits,
     routes,places,cities,countries,newCountries,newCities,farthest,revisits,
     metrics:{totalMeters,totalKm:Math.round(totalMeters/1000),flightKm:flightMeters/1000,groundKm:(totalMeters-flightMeters)/1000,
       flightHours:Math.round(flightMinutes/60),flightCount:flightRoutes.reduce((s,r)=>s+Math.max(1,(r.points?.length||2)-1),0),countries:countries.length,cities:cities.length,newCities:newCities.length,earth:totalMeters/1000/(atlas.meta.earthKm||40075)},
     plannedRouteIds:plannedRoutes.map(r=>r.id),
     policy:{includePlanned,distance:'同一有效移动台账，包含步行及日常通勤；不另加城市汇总',year:'移动按开始日期所属年度归属，不按日均摊跨年粗日期',
       coverage:'仅实际地面到访；机场、转机与途经不激活到访',novelty:'与年度以前的正式地面到访比较；归组只影响城市阅读，不改变地点或计程'}};
+  result.highlights=extractAnnualHighlights(atlas,result,inYear);
+  return result;
 }

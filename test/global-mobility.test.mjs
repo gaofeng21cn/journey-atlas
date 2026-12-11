@@ -123,3 +123,24 @@ test('定位调整不能让维护中的移动编号指向另一段行程',()=>{
   assert.deepEqual([...unstableReconstructionDates(before,shifted)],['2024-01-01']);
   assert.equal(unstableReconstructionDates(before,{moves:before.moves.map(m=>({...m,km:1}))}).size,0);
 });
+
+test('已归档航班航路走廊内的机上观测或经停分段归入客票处置，逆向与偏航异常保留待核',async()=>{
+  const {classifyObservationConflicts,flightCorridorCover}=await import('../plugins/travel-passport/scripts/global-mobility.mjs');
+  const flight=reference({id:'F-CAN-KHG',mode:'飞机',date:'2024-05-10',startDate:'2024-05-10',endDate:'2024-05-10',
+    points:[[23.39,113.30],[39.54,76.02]],km:3920,distanceType:'archived',status:'已飞'});
+  const stopoverLeg1={kind:'transport-evidence-gap',date:'2024-05-10',from:[23.40,113.30],to:[43.90,87.47],distanceKm:3277,windowMinutes:290};
+  const stopoverLeg2={kind:'transport-evidence-gap',date:'2024-05-10',from:[43.90,87.47],to:[39.54,76.03],distanceKm:1064,windowMinutes:195};
+  const reverseLeg={kind:'transport-evidence-gap',date:'2024-05-10',from:[39.54,76.03],to:[43.90,87.47],distanceKm:1064,windowMinutes:195};
+  const crossSourceJitter={kind:'impossible-speed',date:'2024-05-10',from:[35.0,139.0],to:[35.015,139.015],distanceKm:2.1,windowMinutes:0.2};
+  const realGap={kind:'transport-evidence-gap',date:'2024-05-10',from:[22.99,113.26],to:[28.15,113.06],distanceKm:574,windowMinutes:180};
+
+  assert.deepEqual(flightCorridorCover([flight],stopoverLeg1),['F-CAN-KHG']);
+  assert.deepEqual(flightCorridorCover([flight],stopoverLeg2),['F-CAN-KHG']);
+  assert.deepEqual(flightCorridorCover([flight],reverseLeg),[]);
+  assert.deepEqual(flightCorridorCover([{...flight,status:'计划'}],stopoverLeg1),[]);
+
+  const classified=classifyObservationConflicts({conflicts:[stopoverLeg1,stopoverLeg2,reverseLeg,crossSourceJitter,realGap],dispositions:[],summary:{}},[flight]);
+  assert.equal(classified.dispositions.filter(d=>d.resolution==='in-flight-corridor').length,2);
+  assert.equal(classified.dispositions.filter(d=>d.resolution==='position-clock-noise').length,1);
+  assert.equal(classified.conflicts.length,2);
+});

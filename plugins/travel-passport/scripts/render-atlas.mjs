@@ -17,6 +17,7 @@ import {passportAsset,prepareAsset,writeOutputGuide} from './output-paths.mjs';
 import {flightView} from './flight-view.mjs';
 import {render as renderFlight} from './render.mjs';
 import {renderAnnual,annualConfig} from './render-annual.mjs';
+import {loadPosterFontCss} from './poster-fonts.mjs';
 import {isRecordedMovement,isStructuralRoute,orderedDisplayRoutes} from '../src/route-semantics.mjs';
 
 const passportStem = (area, config, social) => {
@@ -55,7 +56,8 @@ export async function renderAtlas({vault,source,output,variant='all',scope='all'
   const atlas=await refreshAtlas({vault,source,output,syncVault});
   const htmlDir=join(output,'html'), checksDir=join(output,'checks');
   await Promise.all([mkdir(output,{recursive:true}),mkdir(htmlDir,{recursive:true}),mkdir(checksDir,{recursive:true})]);
-  const [css,extra,worldTemplate,japanTemplate,dots,worldBundle,topology]=await Promise.all([
+  const [fontCss,css,extra,worldTemplate,japanTemplate,dots,worldBundle,topology]=await Promise.all([
+    loadPosterFontCss(),
     ...['poster.css','atlas.css','poster.html','japan.html','world-dots.js'].map(name=>readFile(join(ROOT,'src',name),'utf8')),
     esbuildBundle({entryPoints:[join(ROOT,'src/atlas-world.js')],bundle:true,write:false,minify:true,format:'iife',target:'es2022'}),
     selected.includes('japan')?readJson(join(ROOT,'data/japan.topojson')):null,
@@ -117,7 +119,7 @@ export async function renderAtlas({vault,source,output,variant='all',scope='all'
           ])});
       }
       let html=(regional?regionalTemplate:area==='japan'?japanTemplate:worldTemplate).replace(/\{\{([A-Z_]+)\}\}/g,(_,k)=>{if(values[k]===undefined)throw new Error('模板变量缺失：'+k);return values[k];});
-      html=html.replace('</head>',`<style>${css}\n${extra}</style></head>`);
+      html=html.replace('</head>',`<style>${fontCss}\n${css}\n${extra}</style></head>`);
       if(area==='world'){
         html=html.replace('<link rel="stylesheet" href="./poster.css" />','').replace('class="poster"','class="poster all-journeys"')
           .replace('世界航线与到访国家地图','世界全旅程路线与国家地图')

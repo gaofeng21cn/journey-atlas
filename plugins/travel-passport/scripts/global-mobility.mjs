@@ -1,13 +1,17 @@
-import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import {mkdir,readdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import iso from 'i18n-iso-countries';
-import {ROOT,readJson} from './data.mjs';
+import {ROOT,WORKSPACE_ROOT,readJson} from './data.mjs';
 import {greatCircleKm} from './travel-layers.mjs';
 import {pointInFeature} from './region-map.mjs';
 import {movingWindows,reconstructCity} from './reconstruct-city.mjs';
 import {GLOBAL_EVIDENCE_FILE,locationTimeZone} from './collect-global-evidence.mjs';
 import {travelTime} from '../src/transport-time.mjs';
 import {sourcePath} from './source-data.mjs';
+
+const MOBILITY_CACHE_VERSION='mobility-ledger-v3';
 
 const distance=(a,b)=>greatCircleKm(a,b);
 const dateWithin=(date,route)=>date>=(route.startDate||route.date)&&date<=(route.endDate||route.date);
@@ -101,18 +105,55 @@ export function archivalMovementCover(routes,from,to,{date}){
   return [...new Set(found[0]?.chain.map(r=>r.id)||[])];
 }
 
+// Mid-flight window photos, airborne GPS fragments, and unsplit technical
+// stopovers (e.g. CAN-URC-KHG archived as CAN-KHG) progress monotonically along
+// an archived flight's great-circle corridor within its date/time neighborhood.
+// Attributing them to the ticket prevents false missing-transport alerts while
+// never altering the ticket's archived mileage.
+export function flightCorridorCover(routes,conflict){
+  if(!conflict?.from||!conflict?.to||!(conflict.distanceKm>=15))return [];
+  const day=Date.parse(conflict.date);if(!Number.isFinite(day))return [];
+  const p=conflict.from,q=conflict.to,dist=conflict.distanceKm;
+  const matches=[];
+  for(const r of routes){
+    if(r.mode!=='飞机'||r.include===false||r.structuralLink||r.countDistance===false||
+      ['计划','计划航班','待飞','排除'].includes(r.status)||r.review?.conclusion==='计划'||!(r.points?.length>=2))continue;
+    const start=Date.parse(r.startDate||r.date),end=Date.parse(r.endDate||r.date);
+    if(!(start<=day+86400000&&end>=day-86400000))continue;
+    for(let i=1;i<r.points.length;i++){
+      const a=r.points[i-1],b=r.points[i],ab=distance(a,b);
+      if(ab<150)continue;
+      const ap=distance(a,p),qb=distance(q,b),aq=distance(a,q),pb=distance(p,b);
+      const forwardA=aq-ap,forwardB=pb-qb,totalSpan=ap+dist+qb;
+      const airportAnchored=ap<=25||qb<=25;
+      const aligned=airportAnchored
+        ? Math.max(forwardA,forwardB)>=dist*.9&&Math.min(forwardA,forwardB)>=dist*.55&&totalSpan<=ab*1.15+30
+        : forwardA>=dist*.82&&forwardB>=dist*.82&&totalSpan<=ab*1.06+40;
+      if(!aligned)continue;
+      const inTime=!Number.isFinite(r.scheduledStart)||!Number.isFinite(r.scheduledEnd)||!Number.isFinite(conflict.start)||!Number.isFinite(conflict.end)||
+        (conflict.end>=r.scheduledStart-21600&&conflict.start<=r.scheduledEnd+21600);
+      matches.push({id:r.id,timeRank:inTime?0:1,excess:totalSpan-ab});
+    }
+  }
+  matches.sort((a,b)=>a.timeRank-b.timeRank||a.excess-b.excess);
+  return matches.length?[matches[0].id]:[];
+}
+
 export function classifyObservationConflicts(reconstruction,references){
   const pending=[],handled=[...(reconstruction.dispositions||[])];
   for(const c of reconstruction.conflicts){
-    // Sub-minute sub-kilometre jumps are within the precision/clock failure
-    // regime, not evidence of a separate commute that needs an invented road.
-    if(c.kind==='impossible-speed'&&c.distanceKm<1&&c.windowMinutes<1){
-      handled.push({...c,resolution:'position-clock-noise',reason:'秒级时间窗内的小范围定位跳点不能形成另一段真实移动；保留原始观测与周边已重建行程，不重复计量'});continue;
+    // Sub-minute sub-kilometre jumps and <=30s multi-source EXIF/cell-tower
+    // jitter (<3.5 km) are within the precision/clock regime, not a commute.
+    if(c.kind==='impossible-speed'&&(c.distanceKm<1&&c.windowMinutes<1||c.distanceKm<3.5&&c.windowMinutes<=.5)){
+      handled.push({...c,resolution:'position-clock-noise',reason:'秒级时间窗内的小范围或跨源定位跳点不能形成另一段真实移动；保留原始观测与周边已重建行程，不重复计量'});continue;
     }
     const coveredBy=c.from&&c.to&&c.distanceKm>=20?archivalMovementCover(references,
       {lat:c.from[0],lon:c.from[1]},{lat:c.to[0],lon:c.to[1]},c):[];
     if(coveredBy.length){handled.push({...c,resolution:'existing-itinerary',referenceIds:coveredBy,
       reason:'实际日期邻域内已有同向多段行程或机场接续；按档案计程，观测时钟/点位冲突不再当作未重建交通'});continue;}
+    const corridorBy=flightCorridorCover(references,c);
+    if(corridorBy.length){handled.push({...c,resolution:'in-flight-corridor',referenceIds:corridorBy,
+      reason:'观测区间沿已归档航班走廊正向推进（机上舷窗拍照、空中定位片段或经停过站）；由既有航班统一计程，不另作未归档缺口'});continue;}
     pending.push({...c,uncertainFields:c.kind==='impossible-speed'?['观测时间','观测坐标']:['跨区域原始观测身份','未归档交通'],
       nextAction:c.kind==='impossible-speed'?'核对相机时区或原定位精度；不撤回其他已成立的移动':'核对这两项原件是否同期实地拍摄；若成立，按日期窗口和前后驻地重建必要交通'});
   }
@@ -327,8 +368,41 @@ export function projectMobility(reconstruction,config,geometry,places=[],{covere
       distanceRange:[0,1].map(i=>+internal.reduce((s,m)=>s+m.distanceRange[i],0).toFixed(2)),durationRange:[0,1].map(i=>+internal.reduce((s,m)=>s+m.durationRange[i],0).toFixed(2))}};
 }
 
+function mobilityCacheKey(rawEvidence,atlas){
+  return createHash('sha256')
+    .update(MOBILITY_CACHE_VERSION).update('\0')
+    .update(rawEvidence).update('\0')
+    .update(JSON.stringify({
+      routes:atlas.routes,
+      places:(atlas.locationLayer?.places||[]).map(p=>[p.id,p.name,p.country,p.lat,p.lon,p.status,p.include,p.prefectureId,p.unitId]),
+    }))
+    .digest('hex');
+}
+
+async function writeMobilityCache(cacheDir,cacheFile,payload){
+  try{
+    await mkdir(cacheDir,{recursive:true});
+    const tmp=`${cacheFile}.${process.pid}.${Date.now()}.tmp`;
+    await writeFile(tmp,gzipSync(Buffer.from(JSON.stringify(payload)),{level:1}));
+    await rename(tmp,cacheFile);
+    const entries=(await readdir(cacheDir)).filter(f=>f.endsWith('.json.gz')||f.endsWith('.json'));
+    if(entries.length>1){
+      const withMtime=await Promise.all(entries.map(async f=>({f,m:(await stat(join(cacheDir,f)).catch(()=>({mtimeMs:0}))).mtimeMs})));
+      withMtime.sort((a,b)=>b.m-a.m);
+      for(const old of withMtime.slice(1))await rm(join(cacheDir,old.f),{force:true});
+    }
+  }catch{}
+}
+
 export async function loadGlobalMobility(folder,atlas,source={type:'obsidian',folder}){
-  let evidence;try{evidence=JSON.parse(await readFile(sourcePath(source,GLOBAL_EVIDENCE_FILE),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}
+  let raw;try{raw=await readFile(sourcePath(source,GLOBAL_EVIDENCE_FILE),'utf8');}catch(e){if(e.code==='ENOENT')return null;throw e;}
+  const useCache=process.env.JOURNEY_ATLAS_NO_CACHE!=='1'&&raw.length>=65536;
+  const cacheDir=join(WORKSPACE_ROOT,'data/site-cache/mobility-ledger');
+  const cacheFile=useCache?join(cacheDir,`${mobilityCacheKey(raw,atlas)}.json.gz`):null;
+  if(cacheFile){
+    try{return JSON.parse(gunzipSync(await readFile(cacheFile)).toString('utf8'));}catch(e){if(e.code!=='ENOENT'&&e.code!=='Z_DATA_ERROR'&&!(e instanceof SyntaxError))throw e;}
+  }
+  const evidence=JSON.parse(raw);
   if(!evidence.tracks?.length&&!evidence.photoPoints?.length&&!evidence.stays?.length)return null;
   const resolveNode=await globalNodeResolver(atlas,evidence),references=atlas.routes.filter(r=>r.include!==false&&!r.structuralLink&&r.countDistance!==false&&!['计划','计划航班','待飞','排除'].includes(r.status));
   const trimmed=trimFlightTrackFragments(evidence,references);
@@ -362,5 +436,7 @@ export async function loadGlobalMobility(folder,atlas,source={type:'obsidian',fo
   observed.dispositions.push(...applied);
   const reconstruction=classifyObservationConflicts(observed,references);
   const ledger=reconcileMobility(atlas.routes,reconstruction);
-  return {...ledger,reconstruction,observations:evidence.summary,source:evidence.source,policy:evidence.policy};
+  const result={...ledger,reconstruction,observations:evidence.summary,source:evidence.source,policy:evidence.policy};
+  if(cacheFile)await writeMobilityCache(cacheDir,cacheFile,result);
+  return result;
 }

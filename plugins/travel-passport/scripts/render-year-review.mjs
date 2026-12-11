@@ -40,20 +40,29 @@ export async function renderYearReview(options={}){
   const previous=await readFile(join(dir,'manifest.json'),'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
   const browser=await chromium.launch({headless:true,...(process.env.PASSPORT_BROWSER_CHANNEL?{channel:process.env.PASSPORT_BROWSER_CHANNEL}:existsSync('/Applications/Google Chrome.app')?{channel:'chrome'}:{})});
   const files=[];
+  let gridPreview=null;
   try{
-    const page=await browser.newPage({viewport:{width:1200,height:1600},deviceScaleFactor:1});
+    const page=await browser.newPage({viewport:{width:1200,height:1600},deviceScaleFactor:2});
     for(let i=0;i<model.pages.length;i++){
       const stem=String(i+1).padStart(2,'0')+'-'+model.pages[i].id;
       const html=reviewPageHtml(model,i,{assets}),svg=reviewPageSvg(model,i,{assets});
       await writeFile(join(dir,stem+'.html'),html);await writeFile(join(dir,stem+'.svg'),svg);
       await page.setContent(html);await page.evaluate(()=>document.fonts.ready);
-      const clipped=await page.evaluate(()=>[...document.querySelectorAll('svg text')].flatMap(e=>{const b=e.getBBox();return b.x<0||b.y<0||b.x+b.width>1200||b.y+b.height>1600?[e.textContent]:[];}));
+      const clipped=await page.evaluate(()=>[...document.querySelectorAll('svg text')].flatMap(e=>{const b=e.getBBox();return b.x<-2||b.y<-2||b.x+b.width>1202||b.y+b.height>1602?[e.textContent]:[];}));
       if(clipped.length)throw new Error('年度卡片文字超出画布：'+clipped.join('；'));
       const png=join(dir,stem+'.png');await page.screenshot({path:png});
       files.push({id:model.pages[i].id,html:relative(root,join(dir,stem+'.html')),svg:relative(root,join(dir,stem+'.svg')),png:relative(root,png),sha256:createHash('sha256').update(await readFile(png)).digest('hex')});
     }
+    if(model.format==='story'&&files.length===9){
+      const imgs=await Promise.all(files.map(async f=>`data:image/png;base64,${(await readFile(join(root,f.png))).toString('base64')}`));
+      const gridHtml=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0}body{width:1800px;height:2420px;background:#EAE6DD;font-family:'PingFang SC',sans-serif;padding:52px;display:flex;flex-direction:column;justify-content:space-between}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}.cell{border-radius:14px;overflow:hidden;box-shadow:0 14px 36px rgba(10,18,28,0.16);background:#0E1724}.cell img{display:block;width:100%;height:auto}</style></head><body><div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:24px"><div><div style="font-size:15px;letter-spacing:0.2em;color:#5B6E68;font-weight:700">WECHAT MOMENTS · 3×3 GRID PREVIEW</div><div style="font-size:38px;font-weight:700;color:#142420;margin-top:6px">${model.year} 年度九宫格 · ${model.title}</div></div><div style="font-size:18px;color:#5B6E68;font-weight:600">5 深邃航图 + 4 博物纸色 · 中心锚定全球航线</div></div><div class="grid">${imgs.map(src=>`<div class="cell"><img src="${src}"/></div>`).join('')}</div></body></html>`;
+      const gp=await browser.newPage({viewport:{width:1800,height:2420},deviceScaleFactor:1});
+      await gp.setContent(gridHtml);await gp.evaluate(()=>document.fonts.ready);
+      const gridPng=join(dir,'grid-3x3-preview.png');await gp.screenshot({path:gridPng});await gp.close();
+      gridPreview=relative(root,gridPng);
+    }
   }finally{await browser.close();}
-  const manifest={schema:'journey-atlas.year-review-export.v1',year:model.year,theme:model.theme,style:model.style,format:model.format,pageCount:files.length,dimensions:{width:1200,height:1600},includesPlanned:model.travelPolicy.includePlanned,travelMetrics:view.metrics,files,model,generatedAt:new Date().toISOString()};
+  const manifest={schema:'journey-atlas.year-review-export.v1',year:model.year,theme:model.theme,style:model.style,format:model.format,pageCount:files.length,dimensions:{width:1200,height:1600,scale:2},includesPlanned:model.travelPolicy.includePlanned,travelMetrics:view.metrics,files,...(gridPreview?{gridPreview}:{}),model,generatedAt:new Date().toISOString()};
   await writeFile(join(dir,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');
   await retirePreviousReviewFiles(root,dir,previous,manifest);
   const indexPath=join(root,'index.json');

@@ -11,6 +11,7 @@ import {annualMap,resolveAnnualLabels} from './annual-map.mjs';
 import {writeOutputGuide} from './output-paths.mjs';
 import {annotateManifest,manifestPath} from './manifest.mjs';
 import {validateLinks} from './source-references.mjs';
+import {loadPosterFontCss} from './poster-fonts.mjs';
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>n.toLocaleString('en-US'),mrz=s=>{if(s.length>44)throw new Error('年度机读区超过44字符');return esc(s.padEnd(44,'<'));};
@@ -35,8 +36,8 @@ export async function renderAnnual({year,asOf,output,vault,atlas}={}){
   const map=annualMap(view,dots,{labels});
   const firstCountry=view.newCountries[0],newPlace=view.places.filter(p=>p.country===firstCountry).sort((a,b)=>a.first.localeCompare(b.first))[0]||view.newCities[0];
   const fallback=view.revisits[0],period='01.01 — '+view.dataThrough.slice(5).replace('-','.');
-  const [template,css]=await Promise.all([readFile(join(ROOT,'src/annual.html'),'utf8'),readFile(join(ROOT,'src/annual.css'),'utf8')]);
-  const values={YEAR:year,CSS:css,MAP:map.svg,PERIOD:period,COUNTRY_NAMES:esc(view.countries.join('  ·  ')),KM:fmt(view.metrics.totalKm),EARTH:view.metrics.earth.toFixed(1),COUNTRIES:view.metrics.countries,CITIES:view.metrics.cities,FLIGHT_HOURS:fmt(view.metrics.flightHours),
+  const [fontCss,template,css]=await Promise.all([loadPosterFontCss(),readFile(join(ROOT,'src/annual.html'),'utf8'),readFile(join(ROOT,'src/annual.css'),'utf8')]);
+  const values={YEAR:year,CSS:`${fontCss}\n${css}`,MAP:map.svg,PERIOD:period,COUNTRY_NAMES:esc(view.countries.join('  ·  ')),KM:fmt(view.metrics.totalKm),EARTH:view.metrics.earth.toFixed(1),COUNTRIES:view.metrics.countries,CITIES:view.metrics.cities,FLIGHT_HOURS:fmt(view.metrics.flightHours),
     NEW_LABEL:firstCountry?'新点亮的国家':'新抵达的城市',NEW_TITLE:esc(firstCountry||newPlace?.name||'继续出发'),
     NEW_BODY:firstCountry?`第一次走进${esc(newPlace.name)}，<br>点亮一片新的地图。`:`${view.metrics.newCities}座新城市，<br>让这一年的地图更丰富。`,
     NEW_FOOT:esc(newPlace?newPlace.first.slice(5).replace('-','.')+' · '+newPlace.name:''),

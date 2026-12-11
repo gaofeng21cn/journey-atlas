@@ -1,10 +1,13 @@
-import {storyPageSvg} from './year-review-story.mjs';
+import {storyPageSvg,editorialPalette,fontCss,renderProjectedMap} from './year-review-story.mjs';
 import {travelTime} from './transport-time.mjs';
 // Shared by the local CLI, offline annual-summary page and OPL entry.
 export const reviewThemes=[{id:'life',name:'创造与行走'},{id:'travel',name:'旅行与移动'},{id:'creation',name:'创造与 AI'}];
-export const reviewStyles=[{id:'paper',name:'奶油纸色',bg:'#f5f2e9',ink:'#173e35',muted:'#567265',accent:'#c37d5b',line:'#c6d0c4'},
+export const reviewStyles=[
+  {id:'atlas',name:'典藏航图志',bg:'#f5f0e4',ink:'#142420',muted:'#5b6e68',accent:'#c8532f',line:'#d6d0c2'},
+  {id:'paper',name:'奶油纸色',bg:'#f5f2e9',ink:'#173e35',muted:'#567265',accent:'#c37d5b',line:'#c6d0c4'},
   {id:'night',name:'午夜航线',bg:'#122238',ink:'#f2f1e9',muted:'#a9c3cf',accent:'#f1a269',line:'#345064'},
-  {id:'blueprint',name:'蓝色护照',bg:'#eaf0f3',ink:'#183c60',muted:'#526d85',accent:'#ba654a',line:'#b5c8d6'}];
+  {id:'blueprint',name:'蓝色护照',bg:'#eaf0f3',ink:'#183c60',muted:'#526d85',accent:'#ba654a',line:'#b5c8d6'},
+];
 export const reviewFormats=[{id:'single',name:'单张总览'},{id:'story',name:'九张故事 · 朋友圈九宫格'}];
 const defaultTitle=theme=>theme==='travel'?'在路上的这一年':theme==='creation'?'把想法变成作品':'在创造中前进，在旅途中发现';
 const fmt=n=>Number(n).toLocaleString('en-US');
@@ -12,9 +15,15 @@ const present=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const metric=(value,unit,label)=>({value:String(value),unit,label});
 const nonnegative=(v,name)=>{if(v!==undefined&&!present(v))throw new Error(`${name}须为非负数`);return v;};
 const themeSections=(sections,theme)=>sections.filter(s=>theme==='life'||theme==='travel'&&s.id==='travel'||theme==='creation'&&s.id!=='travel');
+const fmtShort=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))?`${d.slice(5,7)}.${d.slice(8,10)}`:String(d||'').slice(5)||String(d||'');
+const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;
+
+function hasRichHighlights(h){
+  return Boolean(h&&(h.burst||h.slowTrip||h.longHaul||h.sameDay||h.horizons?.newCities?.length));
+}
 
 function storyPages(model,{strict=true}={}){
-  const candidates=new Map(),g=model.github||{},a=model.ai||{},travel=model.travelMetrics||{};
+  const candidates=new Map(),g=model.github||{},a=model.ai||{},travel=model.travelMetrics||{},h=model.highlights;
   const add=(id,title,details={})=>candidates.set(id,{id,kind:'story',title,...details});
   const sections=new Map(model.sections.map(s=>[s.id,s]));
   for(const s of model.sections)add(s.id,s.name,{section:s});
@@ -25,8 +34,18 @@ function storyPages(model,{strict=true}={}){
     if(g.activeDays>0&&present(g.commitContributions))add('cadence','提交的密度',{lines:[`${fmt(g.commitContributions)} 次提交贡献，${fmt(g.activeDays)} 个活跃日，平均每个活跃日 ${(g.commitContributions/g.activeDays).toFixed(1)} 次`]});
   }
   if(sections.has('ai')&&present(a.cacheReadPercent))add('cache','Token 构成',{section:{metrics:[metric(a.cacheReadPercent,'%','缓存读取')],notes:[]}});
+  if(sections.has('github')||sections.has('ai'))add('creation-ai','把想法写进现实',{section:sections.get('github')||sections.get('ai')});
   if(model.projects.length&&model.theme!=='travel')add('projects','这一年的作品',{lines:model.projects.slice(0,4).flatMap(p=>[p.name,p.description].filter(Boolean))});
   if(model.theme!=='creation'){
+    if(sections.has('travel')){
+      add('ledger','年度移动尺度',{section:sections.get('travel')});
+      add('hero-atlas','全球航线主图',{section:sections.get('travel')});
+    }
+    if(h?.burst)add('burst',`${h.burst.dominantMonth||Number(h.burst.from.slice(5,7))} 月高密出行`,{lines:[`${fmt(h.burst.km)} 公里 · ${h.burst.flightCount} 段飞行`]});
+    if(h?.slowTrip)add('slow-trip',h.slowTrip.name,{lines:[`${h.slowTrip.days} 天 · ${h.slowTrip.stops.length} 座城市`]});
+    if(h?.longHaul)add('long-haul',h.longHaul.title,{lines:[`最远 ${h.longHaul.farthest?.name||''} · ${fmt(h.longHaul.farthest?.km||0)} 公里`]});
+    if(h?.sameDay)add('same-day',`${h.sameDay.count} 次极限当日归`,{lines:[`累计 ${fmt(h.sameDay.totalKm)} 公里`]});
+    if(h?.horizons?.newCities?.length)add('horizons','新点亮版图',{lines:[`${h.horizons.newCountries.length} 个新国家 · ${h.horizons.newCities.length} 座新城市`]});
     if(model.memory)add('memory',model.memory.title,{lines:model.memory.lines});
     if(model.farthest)add('farthest','走向远方',{section:{metrics:[metric(fmt(model.farthest.km),'公里',`离${model.base.name}的直线距离`)],notes:[model.farthest.name]}});
     if(present(travel.flightKm))add('distance','距离的尺度',{lines:[`${fmt(Math.round(travel.flightKm))} 飞行公里，相当于 ${(travel.flightKm/40075).toFixed(2)} 圈赤道`]});
@@ -43,6 +62,30 @@ function storyPages(model,{strict=true}={}){
       add('departures','从这里出发',{count,lines:[`从${model.base.name}出发 ${count} 次`]});
     }
   }
+
+  // Editorial Atlas 9-grid curation when rich annual highlights exist:
+  // Slot #5 (index 4) is anchored to the Center Hero Global Flight Atlas.
+  if(model.theme!=='creation'&&hasRichHighlights(h)){
+    const used=new Set(['cover']);
+    const pick=(...ids)=>{for(const id of ids)if(candidates.has(id)&&!used.has(id)){used.add(id);return candidates.get(id);}return null;};
+    const fallbackPool=model.theme==='life'
+      ?['duration','frequency','visits','destinations','distance','departures','rhythm','github','ai','memory','farthest']
+      :['duration','frequency','visits','destinations','distance','departures','memory','farthest'];
+    const pickOrFallback=(...ids)=>pick(...ids,...fallbackPool);
+
+    const coverPage={id:'cover',kind:'cover',title:model.title,subtitle:reviewThemes.find(t=>t.id===model.theme).name};
+    const slot2=pickOrFallback('ledger','travel');
+    const slot3=pickOrFallback('burst','memory','frequency');
+    const slot4=pickOrFallback('slow-trip','visits','destinations');
+    const slot5=pick('hero-atlas','travel')||pickOrFallback('distance');
+    const slot6=pickOrFallback('long-haul','farthest');
+    const slot7=pickOrFallback('same-day','duration','distance');
+    const slot8=model.theme==='life'?pickOrFallback('creation-ai','github','ai','projects'):pickOrFallback('duration','distance','departures','visits');
+    const slot9=pick('horizons')||{id:'closing',kind:'story',title:'这一年的坐标',lines:[model.title]};
+    const curated=[coverPage,slot2,slot3,slot4,slot5,slot6,slot7,slot8,slot9].filter(Boolean);
+    if(curated.length===9)return curated;
+  }
+
   const order=model.theme==='travel'
     ?['travel','distance','frequency','duration','memory','destinations','farthest','visits','departures']
     :model.theme==='creation'
@@ -53,8 +96,9 @@ function storyPages(model,{strict=true}={}){
   return [{id:'cover',kind:'cover',title:model.title,subtitle:reviewThemes.find(t=>t.id===model.theme).name},...middle,
     {id:'closing',kind:'story',title:'这一年的坐标',lines:[model.title]}];
 }
-export function createYearReview(view,{theme='life',style='paper',format='single',profile={}}={}){
-  if(!reviewThemes.some(t=>t.id===theme)||!reviewStyles.some(t=>t.id===style)||!reviewFormats.some(t=>t.id===format))throw new Error('请选择已有的年度主题、风格与形式');
+
+export function createYearReview(view,{theme='life',style='atlas',format='single',profile={}}={}){
+  if(!reviewThemes.some(t=>t.id===theme)||!reviewStyles.some(s=>s.id===style)||!reviewFormats.some(f=>f.id===format))throw new Error('请选择已有的年度主题、风格与形式');
   if(!Number.isInteger(view?.year))throw new Error('年度总结缺少有效年份');
   const g=profile.github,t=profile.tokscale,availableSections=[];
   for(const [key,v]of Object.entries(g||{}))if(['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays'].includes(key)){
@@ -80,7 +124,12 @@ export function createYearReview(view,{theme='life',style='paper',format='single
   const themeTitles=Object.fromEntries(reviewThemes.map(t=>[t.id,profile.title&&t.id===(profile.theme||'life')?profile.title:defaultTitle(t.id)]));
   const title=themeTitles[theme];
   const model={schema:'journey-atlas.year-review.v1',year:view.year,theme,style,format,title,themeTitles,name:profile.displayName||'',preview:view.asOf<`${view.year}-12-31`,
-    asOf:view.asOf,dataThrough:view.dataThrough,sections,availableSections,memory:memoryLines.length?{title:memory.titleLabel||'移动的节奏',lines:memoryLines.slice(0,4),metrics:memory.metrics,range:memory.range,timeline:memory.timeline}:null,
+    asOf:view.asOf,dataThrough:view.dataThrough,sections,availableSections,
+    memory:memoryLines.length?{title:memory.titleLabel||'移动的节奏',lines:memoryLines.slice(0,4),metrics:memory.metrics,range:memory.range,timeline:memory.timeline}:null,
+    highlights:view.highlights||null,
+    countries:view.countries||[],
+    newCountries:view.newCountries||[],
+    newCities:view.newCities||[],
     github:g?Object.fromEntries(['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays'].filter(k=>present(g[k])).map(k=>[k,g[k]])):null,
     ai:t?{totalTokens:t.totalTokens,cacheReadPercent:t.cacheReadPercent}:null,
     base:view.base,farthest:view.farthest,travelMetrics:view.metrics,
@@ -94,6 +143,7 @@ export function createYearReview(view,{theme='life',style='paper',format='single
   model.pages=format==='single'?[{id:'overview',kind:'overview',title}]:pages;
   return model;
 }
+
 export function selectYearReview(base,{theme=base.theme,style=base.style,format=base.format}={}){
   if(!reviewThemes.some(t=>t.id===theme)||!reviewStyles.some(s=>s.id===style)||!reviewFormats.some(f=>f.id===format))throw new Error('请选择已有的主题、风格和形式');
   const sections=themeSections(base.availableSections||base.sections,theme);
@@ -103,35 +153,181 @@ export function selectYearReview(base,{theme=base.theme,style=base.style,format=
   const story=storyPages(model,{strict:format==='story'});
   return {...model,storyPages:story,pages:format==='single'?[{id:'overview',kind:'overview',title}]:story};
 }
+
 export const escapeReview=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
-// Conservative line wrapping keeps labels readable in editable SVG and PNG.
+
 function linesFor(text,maxUnits=22){
   const lines=[];let line='',width=0;
   for(const ch of String(text)){const n=/[\u0000-\u00ff]/u.test(ch)?0.55:1;if(ch==='\n'||width+n>maxUnits){lines.push(line);line='';width=0;if(ch==='\n')continue;}line+=ch;width+=n;}
   if(line)lines.push(line);return lines;
 }
-function text(x,y,value,{size=42,fill,weight=400,maxUnits=40,gap=1.4}={}){
-  return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}"${fill?` fill="${fill}"`:''}>${linesFor(value,maxUnits).map((s,i)=>`<tspan x="${x}" dy="${i?size*gap:0}">${escapeReview(s)}</tspan>`).join('')}</text>`;
+
+function buildOverviewChapters(model){
+  const h=model.highlights,chapters=[];
+  if(h?.burst){
+    chapters.push({
+      tag:`01 / ${fmtShort(h.burst.from)}—${fmtShort(h.burst.to)}`,
+      right:`${fmt(h.burst.km)} km · ${h.burst.hours} h`,
+      title:`${h.burst.dominantMonth||Number(h.burst.from.slice(5,7))} 月高密出行：${h.burst.days} 天跨 ${h.burst.longitudeSpan}° 经度`,
+      desc:`${h.burst.departures} 次出发、${h.burst.flightCount} 段飞行，串起 ${h.burst.stops.map(s=>s.name).join(' · ')}。`,
+    });
+  }
+  if(h?.slowTrip){
+    chapters.push({
+      tag:`02 / ${fmtShort(h.slowTrip.from)}—${fmtShort(h.slowTrip.to)}`,
+      right:`${h.slowTrip.days} 天 · ${h.slowTrip.newCitiesCount||h.slowTrip.stops.length} 城`,
+      title:h.slowTrip.name,
+      desc:`${h.slowTrip.stops.map(s=>s.name).slice(0,7).join(' → ')}，占全年新城市 ${h.slowTrip.shareOfNewCities}%。`,
+    });
+  }
+  if(h?.longHaul){
+    chapters.push({
+      tag:`03 / LONG-HAUL`,
+      right:`最远 ${fmt(h.longHaul.farthest?.km||0)} km`,
+      title:h.longHaul.title,
+      desc:h.longHaul.trips.map(t=>`${t.city}(${fmt(t.km)}km)`).join(' · '),
+    });
+  }
+  if(h?.sameDay){
+    chapters.push({
+      tag:`04 / SAME-DAY RETURNS`,
+      right:`${h.sameDay.count} 次 · ${fmt(h.sameDay.totalKm)} km`,
+      title:`${h.sameDay.count} 次极限当日归`,
+      desc:`${h.sameDay.trips.map(t=>`${fmtShort(t.date)} ${t.city}`).slice(0,4).join(' · ')}，同一天回到${model.base?.name||'基地'}。`,
+    });
+  }
+  return chapters.slice(0,4);
 }
+
 export function reviewPageSvg(model,pageIndex=0,{assets={}}={}){
   const page=model.pages[pageIndex];if(!page)throw new Error('年度总结页码不存在');
-  const colors=reviewStyles.find(s=>s.id===model.style);if(!colors)throw new Error('年度总结风格不存在');
-  if(page.kind!=='overview')return storyPageSvg(model,pageIndex,{colors,assets});
-  const {bg,ink,muted,accent,line}=colors;
-  const txt=(x,y,v,o={})=>text(x,y,v,{fill:ink,...o});
-  const rule=y=>`<path d="M78 ${y}H1122" stroke="${line}"/>`;
-  const stat=(m,x,y,size=100)=>txt(x,y,m.value,{size,weight:500,maxUnits:18})+txt(x+m.value.length*.57*size+12,y,m.unit,{size:38,maxUnits:15})+txt(x,y+70,m.label,{size:40,fill:muted,maxUnits:22});
-  let body=txt(78,95,model.name?`${model.name.toUpperCase()} · YEAR IN REVIEW`:'YEAR IN REVIEW',{size:24,fill:muted,maxUnits:60})+
-    txt(1122-(model.preview?152:80),95,model.preview?'年内预览':String(model.year),{size:30,fill:muted,maxUnits:12});
-  if(page.kind==='overview'){
-    body+=txt(78,292,String(model.year),{size:145,weight:500})+txt(640,198,model.title.replace('，','\n'),{size:42,weight:600,maxUnits:11})+rule(340);
-    const height=970/model.sections.length;
-    model.sections.forEach((s,i)=>{const y=400+i*height;body+=txt(78,y,s.name,{size:42,weight:600})+txt(205,y,s.eyebrow,{size:23,fill:muted});
-      s.metrics.slice(0,2).forEach((m,j)=>{body+=stat(m,j?612:78,y+128,s.id==='travel'?94:104);});
-      if(s.notes.length)body+=txt(78,y+257,s.notes.join(s.id==='travel'?' · ':'　'),{size:37,fill:muted,maxUnits:29});body+=rule(y+height-55);});
-    if(model.memory&&model.theme!=='creation')body+=`<path d="M80 1385V1530" stroke="${accent}" stroke-width="4"/>`+txt(105,1404,'ON THE MOVE',{size:23,fill:accent})+model.memory.lines.slice(0,2).map((s,i)=>txt(105,1465+i*58,s,{size:42,maxUnits:23})).join('');
-    else body+=txt(78,1490,'把这一年，留在自己的坐标里。',{size:40,fill:muted,maxUnits:25});
+  const styleDef=reviewStyles.find(s=>s.id===model.style);if(!styleDef)throw new Error('年度总结风格不存在');
+  if(page.kind!=='overview')return storyPageSvg(model,pageIndex,{colors:styleDef,assets});
+
+  // Editorial Atlas Single Broadsheet (1200 x 1600 pure SVG)
+  const p=editorialPalette(model.style,1); // Archival ivory/paper base for broadsheet readability
+  const id=`overview-${model.year}-${model.theme}-${model.style}`;
+  const bodyFont='PingFang SC, Hiragino Sans GB, sans-serif';
+  const serifFont='Review Serif, Georgia, serif';
+  const monoFont='SF Mono, Menlo, Review Sans, monospace';
+  const t=(x,y,v,{size=32,fill=p.ink,font=bodyFont,weight=500,anchor='start',spacing=0}={})=>
+    `<text x="${Number(x).toFixed(1)}" y="${Number(y).toFixed(1)}" fill="${fill}" font-family="${font}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" letter-spacing="${spacing}">${escapeReview(v)}</text>`;
+
+  const bgDef=`<radialGradient id="${id}-bg" cx="18%" cy="10%" r="85%"><stop offset="0%" stop-color="${p.bg2}"/><stop offset="68%" stop-color="${p.bg}"/><stop offset="100%" stop-color="${p.bg3}"/></radialGradient>`;
+  let svg=`<rect width="1200" height="1600" fill="url(#${id}-bg)"/>`;
+  svg+=`<rect x="28" y="28" width="1144" height="1544" rx="16" fill="none" stroke="${p.frame}" stroke-width="1.3"/>`;
+
+  // Masthead
+  const mastLeft=model.name?`ATLAS OF ${model.year}  ·  ${model.name.toUpperCase()}`:`ATLAS OF ${model.year}  ·  YEAR IN REVIEW`;
+  const coordRight=validPoint([model.base?.lat,model.base?.lon])
+    ?`${Math.abs(model.base.lat).toFixed(2)}°${model.base.lat>=0?'N':'S'} ${Math.abs(model.base.lon).toFixed(2)}°${model.base.lon>=0?'E':'W'}  ·  ${model.base.name}`
+    :(model.preview?'年内预览':String(model.year));
+  svg+=t(68,84,mastLeft,{size:17,fill:p.muted,font:monoFont,weight:600,spacing:2.4});
+  svg+=t(1132,84,coordRight,{size:16,fill:p.muted,font:monoFont,anchor:'end',spacing:1.6});
+  svg+=`<path d="M68 106 H1132" stroke="${p.frame}" stroke-width="1.2"/>`;
+
+  // Year & Title
+  svg+=t(68,236,String(model.year),{size:132,font:serifFont,weight:400});
+  const titleLines=linesFor(model.title,15);
+  titleLines.slice(0,2).forEach((ln,i)=>svg+=t(1132,174+i*46,ln,{size:36,weight:700,anchor:'end'}));
+  svg+=t(1132,232,`年度移动与创造档案  ·  ${model.dataThrough||model.asOf}`,{size:18,fill:p.muted,anchor:'end'});
+
+  const hasMap=model.theme!=='creation'&&model.flights.length>0&&assets.world;
+  let yCursor=268;
+
+  if(hasMap){
+    const markers=[];
+    if(validPoint([model.base?.lat,model.base?.lon]))markers.push({name:model.base.name,lat:model.base.lat,lon:model.base.lon,home:true});
+    if(validPoint([model.farthest?.lat,model.farthest?.lon]))markers.push({name:model.farthest.name,lat:model.farthest.lat,lon:model.farthest.lon,accent:true});
+    for(const c of (model.newCities||[]).slice(0,4)){
+      if(validPoint([c.lat,c.lon])&&!markers.some(m=>m.name===c.name))markers.push({name:c.name,lat:c.lat,lon:c.lon,accent:true});
+    }
+    svg+=renderProjectedMap({flights:model.flights,markers,world:assets.world,p,x:68,y:yCursor,w:1064,h:410,id:id+'-map',darkPlate:true});
+    const countryLine=(model.countries||[]).length?`足迹国家与地区 · ${model.countries.join(' · ')}`:`航线全景 · ${model.destinations.join(' · ')}`;
+    svg+=t(68,yCursor+436,countryLine,{size:16,fill:p.muted});
+    yCursor+=462;
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600" viewBox="0 0 1200 1600" role="img" aria-labelledby="review-title-${pageIndex}"><title id="review-title-${pageIndex}">${escapeReview(`${model.year} ${page.title}`)}</title><rect width="1200" height="1600" fill="${bg}"/><g font-family="PingFang SC, Hiragino Sans GB, Arial, sans-serif" fill="${ink}">${body}</g></svg>`;
+
+  // Mobility KPI strip (when not creation-only)
+  if(model.theme!=='creation'){
+    const tm=model.travelMetrics||{};
+    svg+=`<path d="M68 ${yCursor} H1132" stroke="${p.frame}" stroke-width="1.3"/>`;
+    const kpis=[
+      {eyebrow:'TOTAL MOBILITY',val:fmt(Math.round(tm.totalKm||tm.flightKm||0)),unit:' km',sub:`绕赤道 ${((tm.totalKm||tm.flightKm||0)/40075).toFixed(2)} 圈`,accent:false},
+      {eyebrow:'FLIGHTS',val:fmt(tm.flightCount||0),unit:' 段',sub:`飞行 ${fmt(Math.round(tm.flightKm||0))} km`,accent:false},
+      {eyebrow:'AIRBORNE',val:fmt(tm.flightHours||0),unit:' h',sub:`空中累计 ${((tm.flightHours||0)/24).toFixed(1)} 天`,accent:false},
+      {eyebrow:'NEW PLACES',val:fmt(tm.newCities||tm.cities||0),unit:tm.newCities?' 新城':' 城',sub:model.newCountries?.length?`新点亮 ${model.newCountries.join('·')}`:`${tm.countries||0} 个国家与地区`,accent:true},
+    ];
+    const colXs=[68,368,618,868];
+    kpis.forEach((k,i)=>{
+      const cx=colXs[i];
+      if(i>0)svg+=`<path d="M${cx-20} ${yCursor+18} V${yCursor+124}" stroke="${p.frame}" stroke-width="1.1"/>`;
+      svg+=t(cx,yCursor+34,k.eyebrow,{size:13,fill:p.muted,font:monoFont,weight:600,spacing:1.8});
+      svg+=t(cx,yCursor+90,k.val+k.unit,{size:46,fill:k.accent?p.accent:p.ink,font:serifFont});
+      svg+=t(cx,yCursor+122,k.sub,{size:16,fill:p.muted});
+    });
+    yCursor+=142;
+    svg+=`<path d="M68 ${yCursor} H1132" stroke="${p.frame}" stroke-width="1.3"/>`;
+    yCursor+=26;
+  }
+
+  // Signature Chapters 2x2 Grid OR Section Cards
+  const chapters=model.theme!=='creation'?buildOverviewChapters(model):[];
+  if(chapters.length){
+    svg+=t(68,yCursor+16,'SIGNATURE CHAPTERS  ·  年度高光篇章',{size:15,fill:p.accent,font:monoFont,weight:700,spacing:2});
+    yCursor+=34;
+    chapters.forEach((ch,i)=>{
+      const col=i%2,row=Math.floor(i/2);
+      const cx=68+col*542,cy=yCursor+row*162;
+      svg+=`<rect x="${cx}" y="${cy}" width="522" height="146" rx="12" fill="${p.panel}" stroke="${p.panelStroke}" stroke-width="1.2"/>`;
+      svg+=t(cx+22,cy+34,ch.tag,{size:14,fill:p.accent,font:monoFont,weight:700});
+      svg+=t(cx+500,cy+34,ch.right,{size:14,fill:p.muted,font:monoFont,anchor:'end'});
+      svg+=t(cx+22,cy+72,ch.title,{size:23,weight:700});
+      linesFor(ch.desc,28).slice(0,2).forEach((ln,j)=>svg+=t(cx+22,cy+104+j*24,ln,{size:16,fill:p.muted}));
+    });
+    yCursor+=Math.ceil(chapters.length/2)*162+14;
+  }else{
+    // Clean editorial cards for creation-only or minimal views
+    const cardH=Math.min(260,Math.floor(880/Math.max(1,model.sections.length)));
+    model.sections.forEach((s,i)=>{
+      const cy=yCursor+i*(cardH+22);
+      svg+=`<rect x="68" y="${cy}" width="1064" height="${cardH}" rx="14" fill="${p.panel}" stroke="${p.panelStroke}" stroke-width="1.2"/>`;
+      svg+=t(102,cy+48,`${s.name}  ·  ${s.eyebrow}`,{size:18,fill:p.accent,font:monoFont,weight:700,spacing:2});
+      s.metrics.slice(0,2).forEach((m,j)=>{
+        const mx=102+j*500;
+        svg+=t(mx,cy+136,`${m.value} ${m.unit}`,{size:66,font:serifFont});
+        svg+=t(mx,cy+178,m.label,{size:24,fill:p.muted});
+      });
+      if(s.notes.length)svg+=t(102,cy+cardH-28,s.notes.join(' · '),{size:22,fill:p.muted});
+    });
+    yCursor+=model.sections.length*(cardH+22)+16;
+  }
+
+  // Dual-Track Creation x AI dark footer strip (when GitHub or Tokscale present & not already rendered as main cards)
+  if(chapters.length&&(model.github||model.ai)){
+    const fy=Math.min(1340,Math.max(yCursor,1290));
+    svg+=`<rect x="68" y="${fy}" width="1064" height="164" rx="14" fill="#101B29"/>`;
+    if(model.github){
+      svg+=t(102,fy+40,'CREATION  ·  GITHUB',{size:14,fill:'#D4AF7A',font:monoFont,weight:700,spacing:2});
+      svg+=t(102,fy+96,`${fmt(model.github.commitContributions||0)} 次提交   ·   ${fmt(model.github.longestStreakDays||0)} 天连击`,{size:34,fill:'#F4EFE6',font:serifFont});
+      svg+=t(102,fy+134,`${fmt(model.github.activeDays||0)} 个活跃日 · ${fmt(model.github.repositoriesWithCommits||0)} 个仓库持续生长`,{size:17,fill:'#8FA3B5'});
+    }
+    if(model.ai){
+      const ax=model.github?660:102;
+      if(model.github)svg+=`<path d="M628 ${fy+28} V${fy+136}" stroke="rgba(212,175,122,0.24)" stroke-width="1.2"/>`;
+      svg+=t(ax,fy+40,'AI COLLABORATION  ·  TOKSCALE',{size:14,fill:'#D4AF7A',font:monoFont,weight:700,spacing:2});
+      const aiVal=model.ai.totalTokens>=1e8?`${fmt(Math.round(model.ai.totalTokens/1e8))} 亿 Token`:`${fmt(model.ai.totalTokens)} Token`;
+      svg+=t(ax,fy+96,aiVal,{size:38,fill:'#F4EFE6',font:serifFont});
+      svg+=t(ax,fy+134,`与 AI 协同把想法写进现实 · ${model.year} 年度快照`,{size:17,fill:'#8FA3B5'});
+    }
+  }
+
+  // Passport MRZ colophon
+  const mrz=`P<CHN<${(model.name||'TRAVELER').toUpperCase().replace(/[^A-Z0-9]+/g,'<')}<ATLAS<${model.year}<${model.travelMetrics?.flightCount||0}FLIGHTS<${Math.round(model.travelMetrics?.totalKm||0)}KM<<<<`;
+  svg+=t(68,1540,mrz,{size:13,fill:p.muted,font:monoFont,spacing:1.8});
+  svg+=t(1132,1540,'JOURNEY ATLAS  ·  EDITORIAL EDITION',{size:13,fill:p.muted,font:monoFont,anchor:'end',spacing:1.6});
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600" viewBox="0 0 1200 1600" role="img" aria-labelledby="${id}-title"><title id="${id}-title">${escapeReview(`${model.year} ${page.title}`)}</title><defs>${bgDef}</defs><style>${fontCss(assets.fonts)}</style>${svg}</svg>`;
 }
+
 export function reviewPageHtml(model,index=0,options={}){return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeReview(model.year+' '+model.pages[index].title)}</title><style>html,body{margin:0}svg{display:block;max-width:100%;height:auto}body{background:${reviewStyles.find(s=>s.id===model.style).bg}}</style><body>${reviewPageSvg(model,index,options)}</body></html>`;}

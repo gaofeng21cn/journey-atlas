@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import {passportAsset,prepareAsset} from './output-paths.mjs';
 import { ROOT, readJson ,WORKSPACE_ROOT} from './data.mjs';
 import { validateFlightCardData } from './flight-card-data.mjs';
+import { loadPosterFontCss } from './poster-fonts.mjs';
 
 const escape = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const jsonScript = value => JSON.stringify(value).replace(/</g, '\\u003c');
@@ -21,7 +22,7 @@ export async function render({ data, output = join(WORKSPACE_ROOT, 'outputs'), v
   const renderData = loadRenderData({data});
   const profilePath = join(WORKSPACE_ROOT, 'data/profile.json');
   const profile = existsSync(profilePath) ? await readJson(profilePath) : { name: '', latinName: '' };
-  const [template, css, map, script] = await Promise.all(['poster.html', 'poster.css', 'world-dots.js', 'poster.js'].map(name => readFile(join(ROOT, 'src', name), 'utf8')));
+  const [fontCss, template, css, map, script] = await Promise.all([loadPosterFontCss(), ...['poster.html', 'poster.css', 'world-dots.js', 'poster.js'].map(name => readFile(join(ROOT, 'src', name), 'utf8'))]);
   // Share only the fields needed to draw the poster, not ticket-level records.
   const viewData = {
     meta: Object.fromEntries(['flightCount', 'plannedCount', 'totalKm', 'totalMinutes', 'firstYear', 'lastYear', 'airlines', 'airports', 'countries', 'cities', 'earthKm'].map(k => [k, renderData.meta[k]])),
@@ -50,7 +51,7 @@ export async function render({ data, output = join(WORKSPACE_ROOT, 'outputs'), v
         MACHINE_NAME: latin ? `${escape(latin.toUpperCase().replace(/[^A-Z0-9]/g, ''))}&lt;&lt;` : '',
       };
       let html = template.replace(/\{\{([A-Z_]+)\}\}/g, (_, key) => replacements[key]);
-      html = html.replace('<link rel="stylesheet" href="./poster.css" />', `<style>${css}</style>`)
+      html = html.replace('<link rel="stylesheet" href="./poster.css" />', `<style>${fontCss}\n${css}</style>`)
         .replace(/    <script src="\.\/world-dots.js"><\/script><script src="\.\/data.js"><\/script><script src="\.\/poster.js"><\/script>/,
           `<script>${map}</script><script>window.FLIGHT_DATA = ${jsonScript(viewData)};</script><script>${script}</script>`);
       if (/\{\{[A-Z_]+\}\}|src="\.\//.test(html)) throw new Error('模板替换不完整');

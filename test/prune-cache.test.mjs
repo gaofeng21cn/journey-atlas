@@ -10,12 +10,14 @@ test('公共地图缓存只清理已知可重建目录',async()=>{
   try{
     await mkdir(join(cache,'public-geography'),{recursive:true});
     await mkdir(join(cache,'public-tiles'),{recursive:true});
+    await mkdir(join(cache,'mobility-ledger'),{recursive:true});
     await mkdir(join(cache,'keep-private'),{recursive:true});
     await writeFile(join(cache,'public-geography','world.json'),'123');
     await writeFile(join(cache,'public-tiles','tile.json'),'4567');
+    await writeFile(join(cache,'mobility-ledger','ledger.json.gz'),'89');
     await writeFile(join(cache,'keep-private','evidence.json'),'personal');
-    const report=await pruneCache({root,kinds:['public-geography','public-tiles']});
-    assert.equal(report.removedBytes,7);
+    const report=await pruneCache({root,kinds:['public-geography','public-tiles','mobility-ledger']});
+    assert.equal(report.removedBytes,9);
     assert.deepEqual((await readdir(cache)).sort(),['keep-private']);
     await assert.rejects(pruneCache({root,kinds:['../private']}),/只允许清理/);
   }finally{await rm(root,{recursive:true,force:true});}
