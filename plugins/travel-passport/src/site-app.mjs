@@ -218,4 +218,39 @@ $('toggle-gateways').onclick=()=>{allGateways=!allGateways;activate(current,true
 window.addEventListener('hashchange',readHash);
 // Batch export and QA use the same public projection as the interactive screen.
 window.travelAtlas={activate,query:(id,filters)=>engine.query(id,filters),passport:(id,filters)=>{const v=engine.query(id,filters);ensureCityContext(v.scope.cityId);return passportSvg(data,engine,v);},scopes:data.scopes.map(s=>({id:s.id,name:s.name,level:s.level}))};
+
+// OPL Workbench Chrome Controls: Theme Toggle, Live Place Filter & Poster Lightbox
+const themeBtn=$('opl-theme-toggle');
+if(themeBtn){
+  themeBtn.addEventListener('click',()=>{
+    const dark=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);
+    const next=dark?'light':'dark';
+    document.documentElement.dataset.theme=next;
+    try{localStorage.setItem('opl-theme',next);}catch{}
+  });
+}
+const placeFilter=$('place-filter');
+if(placeFilter){
+  placeFilter.addEventListener('input',()=>{
+    const q=placeFilter.value.trim().toLowerCase();
+    if(q&&!$('place-more').hidden)$('place-more').click();
+    for(const btn of $('place-list').querySelectorAll('button')){
+      btn.hidden=Boolean(q&&!btn.textContent.toLowerCase().includes(q));
+    }
+  });
+}
+const posterModal=$('poster-modal'),previewBtn=$('preview-poster');
+if(posterModal&&previewBtn){
+  previewBtn.addEventListener('click',()=>{
+    const v=engine.query(current,cityFilters);
+    ensureCityContext(v.scope.cityId);
+    $('poster-modal-title').textContent=v.scope.name+'旅行护照 · 典藏海报预览';
+    $('poster-modal-stage').innerHTML=passportSvg(data,engine,{...v,allGateways});
+    if(typeof posterModal.showModal==='function')posterModal.showModal();
+  });
+  $('modal-close')?.addEventListener('click',()=>posterModal.close());
+  $('modal-export-png')?.addEventListener('click',()=>exportPassport('png'));
+  $('modal-export-svg')?.addEventListener('click',()=>exportPassport('svg'));
+  posterModal.addEventListener('click',e=>{if(e.target===posterModal)posterModal.close();});
+}
 readHash();
