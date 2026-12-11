@@ -199,13 +199,63 @@ function accessFor(visit,visitIndex,ctx){
 // A reviewed multi-day occurrence owns its whole window. Regeneration must not
 // split it back into two one-day occurrences and reintroduce an artificial gap.
 export function mergeReviewedVisitRows(inferred,manual){
-  const contained=(v,m)=>v['地点编号']===m['地点编号']&&v['行程编号']===m['行程编号']&&
-    v['开始日期']>=m['开始日期']&&v['结束日期']<=m['结束日期'];
-  const replaced=new Map();
-  for(const v of inferred){const m=manual.find(m=>contained(v,m));if(m)replaced.set(v['到访编号'],m['到访编号']);}
-  return [...inferred.filter(v=>!replaced.has(v['到访编号'])).map(v=>({...v,
-    '前序到访编号':replaced.get(v['前序到访编号'])||v['前序到访编号'],
-    '后序到访编号':replaced.get(v['后序到访编号'])||v['后序到访编号']})),...manual];
+  const safeWindow=row=>{
+    try{return timeWindow({startDate:row['开始日期'],endDate:row['结束日期']},{required:false});}
+    catch{return null;}
+  };
+  const manualWindows=new Map(manual.map(m=>[m,safeWindow(m)]));
+  const contained=(v,m)=>{
+    if(v['地点编号']!==m['地点编号']||v['行程编号']!==m['行程编号'])return false;
+    const vw=safeWindow(v),mw=manualWindows.get(m);
+    if(vw&&mw)return vw.min>=mw.min&&vw.max<=mw.max;
+    return v['开始日期']>=m['开始日期']&&v['结束日期']<=m['结束日期'];
+  };
+  const replaced=new Map(),absorbedPrev=new Map(),absorbedNext=new Map();
+  for(const v of inferred){
+    const m=manual.find(item=>contained(v,item));
+    if(m)replaced.set(v['到访编号'],m['到访编号']);
+  }
+  const remap=(id,selfId)=>{
+    if(!id)return '';
+    const mapped=replaced.get(id)||id;
+    return mapped===selfId?'':mapped;
+  };
+  for(const v of inferred){
+    const mId=replaced.get(v['到访编号']);
+    if(!mId)continue;
+    const p=remap(v['前序到访编号'],mId),n=remap(v['后序到访编号'],mId);
+    if(p){if(!absorbedPrev.has(mId))absorbedPrev.set(mId,new Set());absorbedPrev.get(mId).add(p);}
+    if(n){if(!absorbedNext.has(mId))absorbedNext.set(mId,new Set());absorbedNext.get(mId).add(n);}
+  }
+  const survivingInferred=inferred.filter(v=>!replaced.has(v['到访编号'])).map(v=>({
+    ...v,
+    '前序到访编号':remap(v['前序到访编号'],v['到访编号']),
+    '后序到访编号':remap(v['后序到访编号'],v['到访编号']),
+  }));
+  const survivingById=new Map(survivingInferred.map(v=>[v['到访编号'],v]));
+  const normalizedManual=manual.map(m=>{
+    const mId=m['到访编号'];
+    let prev=remap(m['前序到访编号'],mId),next=remap(m['后序到访编号'],mId);
+    if(!prev){
+      const candidates=[...(absorbedPrev.get(mId)||[])].filter(id=>survivingById.get(id)?.['后序到访编号']===mId);
+      if(candidates.length===1)prev=candidates[0];
+    }
+    if(!next){
+      const candidates=[...(absorbedNext.get(mId)||[])].filter(id=>survivingById.get(id)?.['前序到访编号']===mId);
+      if(candidates.length===1)next=candidates[0];
+    }
+    return {...m,'前序到访编号':prev,'后序到访编号':next};
+  });
+  const allRows=[...survivingInferred,...normalizedManual];
+  const rowById=new Map(allRows.map(r=>[r['到访编号'],r]));
+  // Enforce symmetric bidirectional links and drop dangling references after merge.
+  for(const r of allRows){
+    const id=r['到访编号'];
+    const prev=r['前序到访编号'],next=r['后序到访编号'];
+    if(prev&&rowById.get(prev)?.['后序到访编号']!==id)r['前序到访编号']='';
+    if(next&&rowById.get(next)?.['前序到访编号']!==id)r['后序到访编号']='';
+  }
+  return allRows;
 }
 
 /** Read the maintained occurrence table without promoting inferred facts. */

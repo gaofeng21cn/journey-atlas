@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deriveVisitInstances,readVisitInstances,visitInstanceRows,visitInstanceSummary,VISIT_INSTANCE_HEADERS} from '../plugins/travel-passport/scripts/visit-instances.mjs';
+import {deriveVisitInstances,mergeReviewedVisitRows,readVisitInstances,visitInstanceRows,visitInstanceSummary,VISIT_INSTANCE_HEADERS} from '../plugins/travel-passport/scripts/visit-instances.mjs';
 
 const places=['A','B','C'].map(id=>({id,name:id,country:'中国',status:'已到访',include:true,first:'2024-01-01',source:'旅行.md'}));
 const route=(id,nodes,date='2024-01-01',journeyId='J',extra={})=>({id,date,journeyId,include:true,evidence:'正文核定的移动',source:'旅行.md',
@@ -291,4 +291,25 @@ test('实际与计划混合仅引用本次时间相交的原始交通，不能�
   assert.equal(readVisitInstances(visitInstanceRows(deriveVisitInstances(ctx)),ctx).find(v=>v.id===b.id).activity,'地面到访');
   const wrong=reviewedRow('V','B','OLD','PLAN');
   assert.throws(()=>readVisitInstances([wrong],ctx),/本次时间不相交/);
+});
+
+test('人工合并多日或粗月窗口时正确吸收推断日实例并保持双向链对称 (SM-022)',()=>{
+  const ctx=options(
+    [route('R1',['A','B'],'2024-01-02'),route('R2',['B','C'],'2024-01-05')],
+    [journey('J','2024-01')],
+  );
+  const inferred=visitInstanceRows(deriveVisitInstances(ctx));
+  const va=inferred.find(r=>r['地点编号']==='A');
+  const vc=inferred.find(r=>r['地点编号']==='C');
+  // Manual row uses coarse month '2024-01' without pre-filling SHA-based neighbor IDs
+  const manualB=reviewedRow('M-B-JAN','B','R1','R2',{
+    '开始日期':'2024-01','结束日期':'2024-01','时间精度':'月',
+  });
+  const merged=mergeReviewedVisitRows(inferred,[manualB]);
+  assert.equal(merged.filter(r=>r['地点编号']==='B').length,1);
+  const bRow=merged.find(r=>r['到访编号']==='M-B-JAN');
+  assert.equal(bRow['前序到访编号'],va['到访编号']);
+  assert.equal(bRow['后序到访编号'],vc['到访编号']);
+  const parsed=readVisitInstances(merged,ctx);
+  assert.equal(parsed.length,3);
 });

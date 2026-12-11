@@ -41,7 +41,7 @@ function readStdin() {
   });
 }
 
-function runStatus(workspaceRoot) {
+export function runStatus(workspaceRoot) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(packageRoot, 'journey-atlas.mjs'), '--workspace', workspaceRoot, 'status', '--json'], {
       cwd: packageRoot,

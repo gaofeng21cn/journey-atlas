@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildAnnual, buildOverview, buildRegions } from './app-contribution.mjs';
+import { buildAnnual, buildOverview, buildRegions, runStatus } from './app-contribution.mjs';
 import { convertExternalPayload, importExternalFile, SUPPORTED_FORMATS } from './scripts/import-external.mjs';
 
 const CARRIER_ROOT = dirname(fileURLToPath(import.meta.url));
@@ -274,7 +274,7 @@ export const TOOLS = [
   },
 ];
 
-function readWorkspaceSnapshot(workspaceDir, year) {
+async function readWorkspaceSnapshot(workspaceDir, year) {
   const target = workspaceDir || process.env.JOURNEY_ATLAS_WORKSPACE || process.env.OPL_PROFILE_WORKSPACE;
   if (!target) {
     return { state: 'workspace_unbound', supported_import_formats: SUPPORTED_FORMATS };
@@ -283,13 +283,20 @@ function readWorkspaceSnapshot(workspaceDir, year) {
   if (!existsSync(join(root, 'data/atlas-config.json'))) {
     return { state: 'workspace_unconfigured', workspace: root, supported_import_formats: SUPPORTED_FORMATS };
   }
-  const emptyStatus = { sharing: {}, regions: {} };
+  let status = { sharing: {}, regions: {} };
+  let statusWarning = null;
+  try {
+    status = await runStatus(root);
+  } catch (err) {
+    statusWarning = String(err?.message || err);
+  }
   return {
     state: 'ready',
     workspace: root,
-    overview: buildOverview(root, emptyStatus).data,
-    regions: buildRegions(root, emptyStatus).data,
-    annual: year ? buildAnnual(root, emptyStatus, year).data : null,
+    overview: buildOverview(root, status).data,
+    regions: buildRegions(root, status).data,
+    annual: year ? buildAnnual(root, status, year).data : null,
+    ...(statusWarning ? { status_degraded: true, status_warning: statusWarning } : {}),
     supported_import_formats: SUPPORTED_FORMATS,
   };
 }
@@ -351,7 +358,7 @@ export async function handleRpcRequest(msg) {
     try {
       let payload;
       if (name === 'open_journey_atlas_workbench') {
-        payload = readWorkspaceSnapshot(args.workspace, args.year);
+        payload = await readWorkspaceSnapshot(args.workspace, args.year);
       } else if (name === 'journey_atlas_preview_external_import') {
         if (args.input_path) {
           payload = await importExternalFile({ format: args.format, inputPath: args.input_path });
@@ -389,6 +396,9 @@ export async function handleRpcRequest(msg) {
 
 export function serveStdio() {
   let buffer = Buffer.alloc(0);
+  const frameQueue = [];
+  let draining = false;
+
   const send = (resp, framed) => {
     if (!resp) return;
     const body = Buffer.from(JSON.stringify(resp), 'utf8');
@@ -401,7 +411,35 @@ export function serveStdio() {
     }
   };
 
-  process.stdin.on('data', async chunk => {
+  const drainQueue = async () => {
+    if (draining) return;
+    draining = true;
+    try {
+      while (frameQueue.length > 0) {
+        const { raw, framed } = frameQueue.shift();
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, framed);
+          continue;
+        }
+        try {
+          const resp = await handleRpcRequest(parsed);
+          send(resp, framed);
+        } catch (err) {
+          const reqId = parsed && typeof parsed === 'object' && 'id' in parsed ? parsed.id : null;
+          if (reqId !== null && reqId !== undefined) {
+            send({ jsonrpc: '2.0', id: reqId, error: { code: -32603, message: String(err?.message || err) } }, framed);
+          }
+        }
+      }
+    } finally {
+      draining = false;
+    }
+  };
+
+  process.stdin.on('data', chunk => {
     buffer = Buffer.concat([buffer, chunk]);
     while (buffer.length > 0) {
       const headerMatch = buffer.toString('utf8', 0, Math.min(buffer.length, 128)).match(/^Content-Length:\s*(\d+)\r?\n\r?\n/i);
@@ -411,18 +449,17 @@ export function serveStdio() {
         if (buffer.length < headerLen + bodyLen) break;
         const raw = buffer.subarray(headerLen, headerLen + bodyLen).toString('utf8');
         buffer = buffer.subarray(headerLen + bodyLen);
-        const resp = await handleRpcRequest(JSON.parse(raw));
-        send(resp, true);
+        frameQueue.push({ raw, framed: true });
       } else {
         const nl = buffer.indexOf(0x0a);
         if (nl < 0) break;
         const line = buffer.subarray(0, nl).toString('utf8').trim();
         buffer = buffer.subarray(nl + 1);
         if (!line) continue;
-        const resp = await handleRpcRequest(JSON.parse(line));
-        send(resp, false);
+        frameQueue.push({ raw: line, framed: false });
       }
     }
+    void drainQueue();
   });
 }
 

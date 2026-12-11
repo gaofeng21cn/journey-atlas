@@ -27,7 +27,7 @@ export function requireSourceRevision(snapshot,expected){
   if(expected&&snapshot.revision!==expected)throw errorWith('STALE_SOURCE','维护源版本已变化，请重新预览更新');
 }
 async function saveReceipt(receipt,path){
-  const temporary=path+'.'+process.pid+'.tmp';
+  const temporary=`${path}.${process.pid}.${randomUUID().slice(0,8)}.tmp`;
   try{await writeFile(temporary,JSON.stringify(receipt,null,2)+'\n',{mode:0o600});await rename(temporary,path);}
   finally{await unlink(temporary).catch(()=>{});}
 }
@@ -64,7 +64,7 @@ export async function applySourceUpdate({folder,source={type:'obsidian',folder},
       if(t.original!==null){const saved=join(backup,t.file);await mkdir(dirname(saved),{recursive:true});await writeFile(saved,t.original);}
     }
     for(const t of changes){
-      const target=sourcePath(source,t.file),temp=target+'.'+process.pid+'.tmp';temporary.push(temp);
+      const target=sourcePath(source,t.file),temp=`${target}.${process.pid}.${randomUUID().slice(0,8)}.tmp`;temporary.push(temp);
       await mkdir(dirname(target),{recursive:true});
       await writeFile(temp,t.next);
       if(hash(await read(target))!==files.find(f=>f.file===t.file).before)throw errorWith('STALE_SOURCE','源表并发修改，停止更新：'+t.file);
