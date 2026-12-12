@@ -1,13 +1,11 @@
-import {readFile,writeFile} from 'node:fs/promises';
+import {closeSync,fsyncSync,mkdirSync,openSync,readFileSync,renameSync,statSync,unlinkSync,writeFileSync} from 'node:fs';
+import {readFile} from 'node:fs/promises';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {WORKSPACE_ROOT,readJson} from './data.mjs';
-import {readAtlasConfig,resolveSource} from './source-data.mjs';
-import {loadAtlas} from './atlas-data.mjs';
-import {annualView,resolveAnnualMemory} from './annual-data.mjs';
 
 const execFileAsync=promisify(execFile);
 
@@ -240,6 +238,91 @@ export function extractGitHubAnnualStory({graphqlData,allReposData=[],year,asOf,
   };
 }
 
+export function writeJsonAtomicSync(filePath,value){
+  const dir=dirname(filePath);
+  mkdirSync(dir,{recursive:true});
+  const tmpPath=`${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2,8)}.tmp`;
+  let fd=null;
+  try{
+    fd=openSync(tmpPath,'w',0o644);
+    writeFileSync(fd,`${JSON.stringify(value,null,2)}\n`,'utf8');
+    fsyncSync(fd);
+    closeSync(fd);
+    fd=null;
+    renameSync(tmpPath,filePath);
+  }catch(err){
+    if(fd!==null){try{closeSync(fd);}catch{}}
+    try{unlinkSync(tmpPath);}catch{}
+    throw err;
+  }
+}
+
+export async function withAnnualLock(annualPath,fn,{timeoutMs=15000,retryMs=15,staleMs=120000}={}){
+  const lockPath=`${annualPath}.lock`;
+  mkdirSync(dirname(lockPath),{recursive:true});
+  const deadline=Date.now()+timeoutMs;
+  let lockFd=null;
+  while(lockFd===null){
+    try{
+      lockFd=openSync(lockPath,'wx',0o644);
+      writeFileSync(lockFd,`${process.pid}\n${Date.now()}\n`,'utf8');
+      fsyncSync(lockFd);
+    }catch(err){
+      if(err?.code!=='EEXIST')throw err;
+      try{
+        const st=statSync(lockPath);
+        if(Date.now()-st.mtimeMs>staleMs){
+          const raw=readFileSync(lockPath,'utf8').trim().split(/\s+/);
+          const ownerPid=Number(raw[0]);
+          let alive=false;
+          if(Number.isInteger(ownerPid)&&ownerPid>0){
+            try{process.kill(ownerPid,0);alive=true;}catch(e){alive=e?.code==='EPERM';}
+          }
+          if(!alive){try{unlinkSync(lockPath);}catch{}}
+        }
+      }catch{}
+      if(Date.now()>=deadline)throw new Error(`Timed out acquiring annual lock: ${lockPath}`);
+      await new Promise(r=>setTimeout(r,retryMs));
+    }
+  }
+  try{
+    return await fn();
+  }finally{
+    try{closeSync(lockFd);}catch{}
+    try{unlinkSync(lockPath);}catch{}
+  }
+}
+
+export async function commitAnnualYearGitHub(annualPath,{year,asOf,github,fallbackCuration={}},lockOpts={}){
+  return withAnnualLock(annualPath,async()=>{
+    let latest={years:{}};
+    try{
+      latest=JSON.parse(readFileSync(annualPath,'utf8'));
+    }catch(err){
+      if(err?.code!=='ENOENT')throw err;
+    }
+    if(!latest||typeof latest!=='object'||Array.isArray(latest))latest={years:{}};
+    if(!latest.years||typeof latest.years!=='object'||Array.isArray(latest.years))latest.years={};
+    const diskYear=latest.years[year]&&typeof latest.years[year]==='object'?latest.years[year]:null;
+    const baseYear=diskYear?{...fallbackCuration,...diskYear}:{...fallbackCuration};
+    const baseReview={...(fallbackCuration.review||{}),...(diskYear?.review||{})};
+    latest.years[year]={
+      ...baseYear,
+      asOf,
+      review:{
+        ...baseReview,
+        github,
+      },
+    };
+    writeJsonAtomicSync(annualPath,latest);
+    const readback=JSON.parse(readFileSync(annualPath,'utf8'));
+    if(!readback?.years?.[year]?.review?.github){
+      throw new Error(`Atomic readback verification failed for year ${year}`);
+    }
+    return readback;
+  },lockOpts);
+}
+
 export async function syncGitHubAnnual({year,asOf,input,reposInput,write=true}={}){
   if(!Number.isInteger(year))throw new Error('请使用 --year 指定有效年份');
   const annualPath=join(WORKSPACE_ROOT,'data/annual-config.json');
@@ -247,8 +330,13 @@ export async function syncGitHubAnnual({year,asOf,input,reposInput,write=true}={
   const curation=annual.years?.[year]||{};
   const targetAsOf=asOf||new Date().toISOString().slice(0,10);
 
+  const [{readAtlasConfig,resolveSource},{annualView,resolveAnnualMemory}]=await Promise.all([
+    import('./source-data.mjs'),
+    import('./annual-data.mjs'),
+  ]);
   const config=await readAtlasConfig();
   const source=await resolveSource({config});
+  const {loadAtlas}=await import('./atlas-data.mjs');
   const {atlas}=await loadAtlas(undefined,{},{source});
   const basePlaceId=curation.basePlaceId||atlas.journeyLayer.journeys.find(j=>j.date?.startsWith(String(year))&&j.baseId)?.baseId;
   const view=annualView(atlas,{year,asOf:targetAsOf,basePlaceId,placeGroups:curation.placeGroups||[],includePlanned:curation.review?.includePlanned??false});
@@ -273,16 +361,12 @@ export async function syncGitHubAnnual({year,asOf,input,reposInput,write=true}={
   });
 
   if(write){
-    annual.years ||= {};
-    annual.years[year]={
-      ...curation,
+    await commitAnnualYearGitHub(annualPath,{
+      year,
       asOf:targetAsOf,
-      review:{
-        ...(curation.review||{}),
-        github,
-      },
-    };
-    await writeFile(annualPath,JSON.stringify(annual,null,2)+'\n');
+      github,
+      fallbackCuration:curation,
+    });
   }
   return {year,asOf:targetAsOf,annualPath,github};
 }
