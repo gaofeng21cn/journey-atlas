@@ -120,4 +120,19 @@ test('GitHub 与旅行双节律故事字段可驱动单卡总览、九宫格创�
  for(const leaked of ['段飞行','三星堆','巴塞罗那','FLIGHTS<','示例基地']){
   assert.ok(!creationSingleSvg.includes(leaked),`creation single overview should not leak "${leaked}"`);
  }
+
+ // Gate F1: Mobile-First v3 hard font-size floor across all story cards (>= 25px) & single broadsheet (>= 18px)
+ const extractFontSizes=svg=>[...svg.matchAll(/font-size="([0-9.]+)"/g)].map(m=>Number(m[1]));
+ for(const storyModel of [lifeStory,creationStory]){
+  for(let i=0;i<storyModel.pages.length;i++){
+   const sizes=extractFontSizes(reviewPageSvg(storyModel,i));
+   assert.ok(sizes.length>0);
+   assert.ok(Math.min(...sizes)>=24.5,`story page ${storyModel.theme}#${i+1} (${storyModel.pages[i].id}) min font ${Math.min(...sizes)}px < 24.5px`);
+  }
+ }
+ for(const singleSvgDoc of [singleSvg,creationSingleSvg]){
+  const sizes=extractFontSizes(singleSvgDoc);
+  assert.ok(Math.min(...sizes)>=18,`single broadsheet min font ${Math.min(...sizes)}px < 18px`);
+ }
 });
+
