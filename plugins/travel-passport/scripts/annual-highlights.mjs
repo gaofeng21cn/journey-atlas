@@ -209,11 +209,27 @@ function extractSlowTrip(atlas,view,inYearVisits){
   };
 }
 
-function extractLongHaul(atlas,view){
+function extractLongHaul(atlas,view,inYearVisits=[]){
   const base=view.base;
   const newCountrySet=new Set(view.newCountries||[]);
   const journeys=new Map((atlas.journeyLayer?.journeys||[]).map(j=>[j.id,j]));
   const cityByName=new Map(view.cities.map(c=>[c.name,c]));
+  const cityByPlaceId=new Map();
+  for(const c of view.cities)for(const pid of c.placeIds||[c.id])cityByPlaceId.set(pid,c);
+
+  // Map ground-visited non-base cities per journey / closureGroup so transit airports
+  // (e.g. Milan MXP or Madrid MAD) never displace actual ground destinations.
+  const visitedCitiesByKey=new Map();
+  for(const v of inYearVisits){
+    const c=cityByPlaceId.get(v.placeId);
+    if(!c||c.id===base.id||c.country===base.country)continue;
+    const j=journeys.get(v.journeyId);
+    const key=j?.closureGroup||v.journeyId;
+    if(!key)continue;
+    if(!visitedCitiesByKey.has(key))visitedCitiesByKey.set(key,[]);
+    const list=visitedCitiesByKey.get(key);
+    if(!list.some(x=>x.id===c.id))list.push(c);
+  }
 
   // Group flight routes by journey / closureGroup
   const byJourney=new Map();
@@ -229,31 +245,45 @@ function extractLongHaul(atlas,view){
     const dates=g.routes.map(startOf).filter(isoDate).sort();
     if(!dates.length)continue;
     const km=Math.round(g.routes.reduce((s,r)=>s+(r.km||0),0));
-    // Find farthest endpoint of this journey
     let farPt=null,farDist=-1,farCity='',farCountry='';
-    for(const r of g.routes){
-      for(let i=0;i<(r.points||[]).length;i++){
-        const pt=r.points[i];
-        if(!Array.isArray(pt)||pt.length!==2)continue;
-        const d=greatCircleKm([base.lat,base.lon],pt);
-        if(d>farDist){
-          farDist=d;farPt=pt;
-          farCity=r.cities?.[i]||r.names?.[i]||'';
-          const cObj=cityByName.get(farCity);
-          const routeCountries=Array.isArray(r.countries)?r.countries:[];
-          farCountry=cObj?.country||routeCountries[i]||routeCountries.find(c=>c&&c!==base.country)||r.country||'';
+
+    const groundCities=(visitedCitiesByKey.get(g.key)||[])
+      .filter(c=>Number.isFinite(c.lat)&&Number.isFinite(c.lon));
+    for(const c of groundCities){
+      const d=greatCircleKm([base.lat,base.lon],[c.lat,c.lon]);
+      if(d>farDist){
+        farDist=d;
+        farPt=[c.lat,c.lon];
+        farCity=c.name;
+        farCountry=c.country;
+      }
+    }
+
+    if(!farPt||farDist<2500){
+      farPt=null;farDist=-1;farCity='';farCountry='';
+      for(const r of g.routes){
+        for(let i=0;i<(r.points||[]).length;i++){
+          const pt=r.points[i];
+          if(!Array.isArray(pt)||pt.length!==2)continue;
+          const d=greatCircleKm([base.lat,base.lon],pt);
+          if(d>farDist){
+            farDist=d;farPt=pt;
+            farCity=r.cities?.[i]||r.names?.[i]||'';
+            const cObj=cityByName.get(farCity);
+            const routeCountries=Array.isArray(r.countries)?r.countries:[];
+            farCountry=cObj?.country||routeCountries[i]||routeCountries.find(c=>c&&c!==base.country)||r.country||'';
+          }
         }
       }
-    }
-    if(!farPt||farDist<2500)continue;
-    // Refine country/city from view.cities if closest city matches
-    let bestCity=cityByName.get(farCity);
-    if(!bestCity){
-      for(const c of view.cities){
-        if(greatCircleKm([c.lat,c.lon],farPt)<120){bestCity=c;break;}
+      if(!farPt||farDist<2500)continue;
+      let bestCity=cityByName.get(farCity);
+      if(!bestCity){
+        for(const c of view.cities){
+          if(greatCircleKm([c.lat,c.lon],farPt)<120){bestCity=c;break;}
+        }
       }
+      if(bestCity){farCity=bestCity.name;farCountry=bestCity.country;}
     }
-    if(bestCity){farCity=bestCity.name;farCountry=bestCity.country;}
     if(!farCountry||farCountry===base.country)continue;
     const region=regionOf(farCountry);
     candidates.push({
@@ -313,7 +343,7 @@ export function extractAnnualHighlights(atlas,view,inYearVisits=[]){
   const monthly=extractMonthlyFlights(routes,plannedSet);
   const burst=extractBurst(routes,view,plannedSet);
   const slowTrip=extractSlowTrip(atlas,view,inYearVisits);
-  const longHaul=extractLongHaul(atlas,view);
+  const longHaul=extractLongHaul(atlas,view,inYearVisits);
   const sameDay=extractSameDay(routes,view.base.name);
   const horizons=extractHorizons(view);
   return {monthly,burst,slowTrip,longHaul,sameDay,horizons};

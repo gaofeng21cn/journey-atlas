@@ -106,3 +106,39 @@ test('典藏航图志九宫格将全球航线主图锚定在第5格中心位并�
   assert.ok(posterSvg.includes('东海三城慢旅'));
   assert.ok(posterSvg.includes('12,000'));
 });
+
+test('洲际合集优先采用地面到访城市而非转机枢纽，且九宫格完整容纳18座新城市与5站高密冲刺',()=>{
+  const year=2027;
+  const baseAtlas=syntheticYearAtlas(year);
+  baseAtlas.routes.push(
+    route('F5-TRANSIT',`${year}-06-11`,1200,['欧陆甲','转机枢纽'],[[48.85,2.35],[40.49,-3.56]],{journeyId:'J-EU1',minutes:120})
+  );
+  for(let k=1;k<=13;k++){
+    const pid=`NEW-${k}`,cid=`新点亮${String(k).padStart(2,'0')}`;
+    baseAtlas.locationLayer.places.push(place(pid,cid,'中国',`${year}-12-${String(k).padStart(2,'0')}`,24+k*0.4,112+k*0.5));
+    baseAtlas.visitInstances.push(visit(`VN-${k}`,pid,`${year}-12-${String(k).padStart(2,'0')}`,`${year}-12-${String(k).padStart(2,'0')}`,'J-SLOW'));
+  }
+  for(let d=0;d<3;d++){
+    const day=14+d*2,stopPlace=baseAtlas.locationLayer.places.find(p=>p.id===`NEW-${d+1}`);
+    baseAtlas.routes.push(
+      route(`FB-OUT-${d}`,`${year}-05-${day}`,1500+d*300,['基地城',stopPlace.name],[[23.1,113.4],[stopPlace.lat,stopPlace.lon]],{minutes:150}),
+      route(`FB-IN-${d}`,`${year}-05-${day+1}`,1500+d*300,[stopPlace.name,'基地城'],[[stopPlace.lat,stopPlace.lon],[23.1,113.4]],{minutes:150})
+    );
+  }
+
+  const view=annualView(baseAtlas,{year,basePlaceId:'BASE'});
+  const eu1Trip=view.highlights.longHaul.trips.find(t=>t.key==='J-EU1');
+  assert.equal(eu1Trip.city,'欧陆甲');
+  assert.equal(view.highlights.horizons.newCities.length,18);
+  assert.equal(view.highlights.burst.departures,5);
+
+  const story=createYearReview(view,{theme:'life',style:'atlas',format:'story',profile:{displayName:'TESTER'}});
+  const burstIdx=story.pages.findIndex(p=>p.id==='burst');
+  const horizonsIdx=story.pages.findIndex(p=>p.id==='horizons');
+  const burstSvg=reviewPageSvg(story,burstIdx);
+  const horizonsSvg=reviewPageSvg(story,horizonsIdx);
+  assert.ok(burstSvg.includes('05 ·'));
+  assert.ok(horizonsSvg.includes('18 座新城市'));
+  assert.ok(horizonsSvg.includes('新点亮13'));
+});
+

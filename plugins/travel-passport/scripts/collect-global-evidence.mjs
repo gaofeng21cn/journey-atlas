@@ -17,10 +17,19 @@ export function locationTimeZone(lat,lon){return tzLookup(lat,lon);}
 
 // Read selected entries by their ZIP metadata, including ZIP64 and Unicode
 // paths. Encrypted device backups are inventoried, never guessed/decrypted.
-export async function readGoogleLocations(folder){
+export async function readGoogleLocations(folder,{fallbackEvidence=null}={}){
   const points=[],inventory=[];
   if(!folder)return {points,inventory};
-  for(const name of (await readdir(folder)).filter(n=>n.endsWith('.zip')).sort()){
+  let entries;
+  try{entries=(await readdir(folder)).filter(n=>n.endsWith('.zip')).sort();}
+  catch(error){
+    if(error.code==='ENOENT'&&fallbackEvidence){
+      const carried=(fallbackEvidence.photoPoints||[]).filter(p=>p?.sourceKind==='google');
+      return {points:carried,inventory:fallbackEvidence.source?.googleInventory||[],carriedForward:true};
+    }
+    throw error;
+  }
+  for(const name of entries){
     const path=join(folder,name);let selected=0,encrypted=0;
     await new Promise((ok,fail)=>yauzl.open(path,{lazyEntries:true,autoClose:true},(error,zip)=>{
       if(error)return fail(error);zip.on('error',fail);zip.on('end',ok);
@@ -53,7 +62,7 @@ export async function readGoogleLocations(folder){
   return {points:unique,inventory};
 }
 
-export async function collectGlobalEvidence({photosPath,footprintPath,googlePath}){
+export async function collectGlobalEvidence({photosPath,footprintPath,googlePath,fallbackEvidence=null}){
   const points=[],photoPoints=[];let rows=0,poorAccuracy=0,photoImports=0,invalid=0;
   for(const p of JSON.parse(await readFile(photosPath,'utf8'))){
     const time=Date.parse(p.time_utc)/1000;
@@ -69,24 +78,25 @@ export async function collectGlobalEvidence({photosPath,footprintPath,googlePath
     if(accuracy===0){photoImports++;continue;}
     points.push({lat,lon,time,accuracy,speed:Number(r.speed)});
   }
-  const google=await readGoogleLocations(googlePath);
+  const google=await readGoogleLocations(googlePath,{fallbackEvidence});
   const raw=finishCityEvidence({points,photos:[],timeZoneAt:locationTimeZone,poorAccuracy,photoImports,maxSpeed:320},rows);
-  for(const p of google.points)photoPoints.push({...p,date:cityDate(p.time,locationTimeZone(p.lat,p.lon))});
+  for(const p of google.points)photoPoints.push({...p,date:p.date||cityDate(p.time,locationTimeZone(p.lat,p.lon))});
   const snapshots={};for(const [kind,path]of Object.entries({photosPath,footprintPath})){const s=await stat(path);snapshots[kind]={path,size:s.size,mtime:s.mtime.toISOString()};}
   return {version:1,summary:{...raw.summary,photos:photoPoints.filter(p=>p.sourceKind==='photo').length,googlePoints:google.points.length,invalid,
     recordedDays:new Set([...raw.tracks.map(t=>t.date),...photoPoints.map(p=>p.date)]).size},tracks:raw.tracks,stays:raw.stays,photoPoints,
-    source:{snapshots,googlePath,googleInventory:google.inventory},policy:{scope:'全部移动，包含日常通勤',maxGpsAccuracyMeters:100,maxGroundSpeedKmh:320,rawInputsUnchanged:true}};
+    source:{snapshots,googlePath,googleInventory:google.inventory,...(google.carriedForward?{googleCarriedForward:true}:{})},policy:{scope:'全部移动，包含日常通勤',maxGpsAccuracyMeters:100,maxGroundSpeedKmh:320,rawInputsUnchanged:true}};
 }
 
 async function main(){
   const {values}=parseArgs({options:{sources:{type:'string'},vault:{type:'string'},apply:{type:'boolean',default:false}}});
   const config=await readAtlasConfig(),sources=await readJson(resolve(values.sources||join(WORKSPACE_ROOT,'inputs/global-sources.json')));
   const source=await resolveSource({vault:values.vault,config});
-  const evidence=await collectGlobalEvidence(sources),patch=join(WORKSPACE_ROOT,'inputs/全球完整定位证据.json');await mkdir(join(patch,'..'),{recursive:true});
+  const target=sourcePath(source,GLOBAL_EVIDENCE_FILE);
+  const existingJson=await readFile(target,'utf8').then(s=>JSON.parse(s)).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+  const evidence=await collectGlobalEvidence({...sources,fallbackEvidence:existingJson}),patch=join(WORKSPACE_ROOT,'inputs/全球完整定位证据.json');await mkdir(join(patch,'..'),{recursive:true});
   await writeFile(patch,JSON.stringify(evidence)+'\n');
   const result={dryRun:!values.apply,patch,summary:evidence.summary,googleInventory:evidence.source.googleInventory};
   if(values.apply){
-    const target=sourcePath(source,GLOBAL_EVIDENCE_FILE);
     let original=null;try{original=await readFile(target);}catch(e){if(e.code!=='ENOENT')throw e;}
     const backup=join(WORKSPACE_ROOT,'data/history',new Date().toISOString().replace(/[:.]/g,'-')+'-global-observations');await mkdir(backup,{recursive:true});
     if(original)await writeFile(join(backup,GLOBAL_EVIDENCE_FILE),original);

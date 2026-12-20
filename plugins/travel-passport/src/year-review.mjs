@@ -218,7 +218,7 @@ const textUnits=s=>[...String(s??'')].reduce((n,c)=>n+(/[\u0000-\u00ff]/u.test(c
 const cleanBreak=s=>s.replace(/[\s·]+$/u,'');
 function linesFor(text,maxUnits=22){
   const lines=[];let line='',width=0;
-  const tokens=String(text??'').match(/\n|[A-Za-z0-9_./+-]+(?:\s*\([0-9,]+\))?|\s+|./gu)||[];
+  const tokens=String(text??'').match(/\n|[^\s·，。；]+\([0-9,.\sA-Za-z%]+\)|\([0-9,.\sA-Za-z%]+\)|[A-Za-z0-9_./+-]+(?:,[0-9]{3})*(?:\s*\([0-9,.\sA-Za-z%]+\))?|\s+|./gu)||[];
   for(const tok of tokens){
     if(tok==='\n'){lines.push(cleanBreak(line));line='';width=0;continue;}
     if(width===0&&/^[\s·]+$/u.test(tok))continue;

@@ -17,7 +17,9 @@ const catalog=await readJson(join(ROOT,'data/city-catalog.json')),ids=values.cit
 const selected=catalog.filter(c=>!c.deriveFrom&&!c.useGlobal&&(!ids||ids.includes(c.id)));
 if(!selected.length)throw new Error('没有选中可维护城市；请检查 --cities 或城市目录');
 const snapshots={};for(const [key,path]of Object.entries(sources)){const s=await stat(path);snapshots[key]={path,size:s.size,mtime:s.mtime.toISOString()};}
-const cities=await Promise.all(selected.map(async c=>({id:c.id,timeZone:c.timeZone,geometry:JSON.parse(await readFile(join(ROOT,'data',c.boundaryFile),'utf8'))})));
+import {existsSync} from 'node:fs';
+const boundaryPath=file=>existsSync(join(WORKSPACE_ROOT,'data',file))?join(WORKSPACE_ROOT,'data',file):join(ROOT,'data',file);
+const cities=await Promise.all(selected.map(async c=>({id:c.id,timeZone:c.timeZone,geometry:JSON.parse(await readFile(boundaryPath(c.boundaryFile),'utf8'))})));
 const raw=await collectCitiesEvidence({...sources,cities});
 const journeys=JSON.parse(await readFile(sourcePath(source,TABLES.cityJourneys)));
 const evidence=Object.fromEntries(selected.map(c=>{const record=cityEvidenceRecord(raw[c.id],journeys.filter(j=>j.cityId===c.id),c.timeZone);return [c.id,{...record,source:{...sources,timeZone:c.timeZone,sourceSnapshots:snapshots}}];}));

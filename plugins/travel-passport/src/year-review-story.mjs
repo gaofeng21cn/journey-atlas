@@ -10,13 +10,13 @@ const serifFont='Review Serif, Georgia, serif';
 const monoFont='SF Mono, Menlo, Review Sans, monospace';
 const units=value=>[...String(value)].reduce((n,c)=>n+(/[\u0000-\u00ff]/u.test(c)?/[ ,.]/.test(c)?.3:.6:1),0);
 const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;
-const fmtShort=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))?`${d.slice(5,7)}.${d.slice(8,10)}`:String(d||'').slice(5)||String(d||'');
+const fmtShort=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))?`${d.slice(5,7)}.${d.slice(8,10)}`:/^\d{4}-\d{2}$/.test(String(d||''))?`${d.slice(5,7)}月`:String(d||'').slice(5)||String(d||'');
 
 // Token-aware line wrapper: keeps ASCII identifiers & parenthesized counts intact across line breaks
 const cleanBreak=s=>s.replace(/[\s·]+$/u,'');
 function wrap(value,width=20){
   const rows=[];let row='',used=0;
-  const tokens=String(value??'').match(/\n|[A-Za-z0-9_./+-]+(?:\s*\([0-9,]+\))?|\s+|./gu)||[];
+  const tokens=String(value??'').match(/\n|[^\s·，。；]+\([0-9,.\sA-Za-z%]+\)|\([0-9,.\sA-Za-z%]+\)|[A-Za-z0-9_./+-]+(?:,[0-9]{3})*(?:\s*\([0-9,.\sA-Za-z%]+\))?|\s+|./gu)||[];
   for(const tok of tokens){
     if(tok==='\n'){rows.push(cleanBreak(row));row='';used=0;continue;}
     if(used===0&&/^[\s·]+$/u.test(tok))continue;
@@ -332,49 +332,77 @@ function ledger(model,page,p,d){
 }
 
 function burst(model,page,p,d){
-  const {t,line,circle,pill}=d,b=model.highlights?.burst;
+  const {t,line,circle,rect,pill}=d,b=model.highlights?.burst;
   if(!b)return mobility(model,page,p,d);
   const monthLabel=`${b.dominantMonth||Number(b.from.slice(5,7))} 月`;
   let body=pill(84,180,`全年最密集的 ${b.days} 天`);
   const headline=b.longitudeSpan>=40?`${monthLabel}高密出行：横跨 ${b.longitudeSpan}° 经度`:`${monthLabel}高密出行：${b.departures} 次出发`;
-  body+=t(84,312,headline,{size:62,weight:700,width:1032});
+  body+=t(84,308,headline,{size:62,weight:700,width:1032});
   const stopNames=b.stops.map(s=>s.name).join(' · ');
-  body+=d.rows(84,395,wrap(`${fmtShort(b.from)} — ${fmtShort(b.to)}，从${model.base?.name||'基地'}出发 ${b.departures} 次，串起 ${stopNames}。`,28),{size:28,color:p.muted,width:1032},44);
+  body+=d.rows(84,386,wrap(`${fmtShort(b.from)} — ${fmtShort(b.to)}，从${model.base?.name||'基地'}出发 ${b.departures} 次，串起 ${stopNames}。`,28),{size:27,color:p.muted,width:1032},42);
 
-  // Longitude arc diagram
+  // Longitude arc diagram (upward quadratic arcs with guaranteed positive apex height)
   const baseLon=Number.isFinite(model.base?.lon)?model.base.lon:113.4;
   const allLons=[baseLon,...b.stops.map(s=>s.lon)].filter(Number.isFinite);
   const minL=Math.floor((Math.min(...allLons)-12)/15)*15;
   const maxL=Math.ceil((Math.max(...allLons)+12)/15)*15;
   const spanL=Math.max(30,maxL-minL);
   const xOf=lon=>120+((lon-minL)/spanL)*960;
-  const axisY=940;
+  const axisY=828;
   for(let deg=minL;deg<=maxL;deg+=Math.max(15,Math.round(spanL/5/15)*15)){
     const tx=xOf(deg);
-    body+=`<line x1="${tx.toFixed(1)}" y1="560" x2="${tx.toFixed(1)}" y2="${axisY+14}" stroke="${p.frame}" stroke-dasharray="3 6"/>`;
-    body+=t(tx,axisY+44,`${Math.abs(deg)}°${deg>=0?'E':'W'}`,{size:18,font:p.mono,color:p.muted,anchor:'middle'});
+    body+=`<line x1="${tx.toFixed(1)}" y1="496" x2="${tx.toFixed(1)}" y2="${axisY+12}" stroke="${p.frame}" stroke-dasharray="3 6"/>`;
+    body+=t(tx,axisY+42,`${Math.abs(deg)}°${deg>=0?'E':'W'}`,{size:17.5,font:p.mono,color:p.muted,anchor:'middle'});
   }
-  body+=line(`M84 ${axisY} H1116`,p.gold,1.6,'opacity="0.5"');
+  body+=line(`M84 ${axisY} H1116`,p.gold,1.6,'opacity="0.52"');
 
   const xBase=xOf(baseLon);
-  const sortedStops=[...b.stops].filter(s=>Number.isFinite(s.lon)).sort((a,c)=>Math.abs(c.lon-baseLon)-Math.abs(a.lon-baseLon));
+  // Sort descending by longitude distance from base so the widest leap forms the outer hero arc
+  const sortedStops=[...b.stops].filter(s=>Number.isFinite(s.lon)).sort((a,c)=>Math.abs(c.lon-baseLon)-Math.abs(a.lon-baseLon)||c.km-a.km);
+  const placedArcLabels=[];
   sortedStops.forEach((s,i)=>{
-    const xs=xOf(s.lon),peakY=570+i*105,mx=(xBase+xs)/2;
-    const col=i===0?p.ink:i===1?p.accent:p.gold;
-    if(i===0)body+=`<path d="M${xBase.toFixed(1)},${axisY} Q${mx.toFixed(1)},${peakY} ${xs.toFixed(1)},${axisY}" fill="none" stroke="${p.accent}" stroke-width="10" opacity="0.18"/>`;
-    body+=`<path d="M${xBase.toFixed(1)},${axisY} Q${mx.toFixed(1)},${peakY} ${xs.toFixed(1)},${axisY}" fill="none" stroke="${col}" stroke-width="3.6"/>`;
-    const labelY=peakY+(axisY-peakY)*0.48-16;
-    body+=t(mx,labelY,`${s.name} · ${fmt(s.km)} km`,{size:20,color:col,weight:600,anchor:'middle',width:340,extra:`paint-order="stroke" stroke="${p.bg}" stroke-width="5" stroke-linejoin="round"`});
-    body+=circle(xs,axisY,11,col,'opacity="0.22"')+circle(xs,axisY,5.5,col,`stroke="${p.bg}" stroke-width="2"`);
-    body+=t(xs,axisY+86,s.name,{size:24,weight:700,anchor:'middle',width:180});
-    body+=t(xs,axisY+116,`${Math.abs(s.lon).toFixed(1)}°${s.lon>=0?'E':'W'}`,{size:17,font:p.mono,color:p.muted,anchor:'middle'});
+    const xs=xOf(s.lon),mx=(xBase+xs)/2;
+    const frac=sortedStops.length>1?i/(sortedStops.length-1):0;
+    const apexY=Math.round(522+frac*226);
+    const ctrlY=2*apexY-axisY;
+    const col=i===0?p.accent:i===1?p.gold:p.ink;
+    if(i===0)body+=`<path d="M${xBase.toFixed(1)},${axisY} Q${mx.toFixed(1)},${ctrlY} ${xs.toFixed(1)},${axisY}" fill="none" stroke="${p.accent}" stroke-width="11" opacity="0.18"/>`;
+    body+=`<path d="M${xBase.toFixed(1)},${axisY} Q${mx.toFixed(1)},${ctrlY} ${xs.toFixed(1)},${axisY}" fill="none" stroke="${col}" stroke-width="${i===0?3.8:2.8}" opacity="${i<=1?0.96:0.78}"/>`;
+    if(Math.abs(xs-xBase)>=135){
+      const labelText=`${s.name} · ${fmt(s.km)} km`;
+      const lw=units(labelText)*20+20,lh=26,lx=mx-lw/2,ly=apexY-28;
+      if(!placedArcLabels.some(box=>!(lx+lw<box.x||lx>box.x+box.w||ly+lh<box.y||ly>box.y+box.h))){
+        placedArcLabels.push({x:lx,y:ly,w:lw,h:lh});
+        body+=t(mx,apexY-10,labelText,{size:20,color:col,weight:700,anchor:'middle',width:340,extra:`paint-order="stroke" stroke="${p.bg}" stroke-width="5" stroke-linejoin="round"`});
+      }
+    }
+    body+=circle(xs,axisY,i===0?11:8.5,col,'opacity="0.22"')+circle(xs,axisY,i===0?5.5:4.5,col,`stroke="${p.bg}" stroke-width="2"`);
   });
-  body+=circle(xBase,axisY,12,p.ink,'opacity="0.22"')+circle(xBase,axisY,6,p.ink,`stroke="${p.bg}" stroke-width="2"`);
-  body+=t(xBase,axisY+86,model.base?.name||'基地',{size:24,weight:700,anchor:'middle'});
-  body+=t(xBase,axisY+116,`${b.departures} 次往返`,{size:17,color:p.muted,anchor:'middle'});
+  body+=circle(xBase,axisY,12,p.ink,'opacity="0.26"')+circle(xBase,axisY,6,p.ink,`stroke="${p.accent}" stroke-width="2.2"`);
+  const baseTagX=Math.min(1096,Math.max(104,xBase));
+  const baseAnchor=xBase>980?'end':xBase<220?'start':'middle';
+  body+=t(baseTagX,504,`${model.base?.name||'基地'} · 出发原点 (${Math.abs(baseLon).toFixed(1)}°${baseLon>=0?'E':'W'})`,{size:18,font:p.mono,color:p.gold,weight:700,anchor:baseAnchor});
+
+  // Chronological Departure Stop Cards (collision-free even when stops cluster in longitude)
+  const shownStops=b.stops.slice(0,6);
+  if(shownStops.length){
+    const n=shownStops.length,gap=n>=5?14:18,cardW=(1032-(n-1)*gap)/n,cardY=906,cardH=192;
+    const maxStopKm=Math.max(1,...shownStops.map(s=>s.km||0));
+    shownStops.forEach((s,i)=>{
+      const cx=84+i*(cardW+gap),isFar=(s.km||0)===maxStopKm;
+      const stroke=isFar?p.accent:p.panelStroke;
+      body+=rect(cx,cardY,cardW,cardH,p.panel,`rx="14" stroke="${stroke}" stroke-opacity="${isFar?0.6:1}" stroke-width="1.3"`);
+      const dateTag=s.from===s.to?fmtShort(s.from):(s.dateLabel||fmtShort(s.from));
+      body+=t(cx+18,cardY+36,`0${i+1} · ${dateTag}`,{size:15.5,font:p.mono,color:isFar?p.accent:p.gold,weight:700,width:cardW-36});
+      body+=t(cx+18,cardY+86,s.name,{size:n>=5?29:32,weight:700,color:p.ink,width:cardW-36});
+      const lonText=Number.isFinite(s.lon)?`${Math.abs(s.lon).toFixed(1)}°${s.lon>=0?'E':'W'}`:(s.country||'');
+      body+=t(cx+18,cardY+122,lonText,{size:16.5,font:p.mono,color:p.muted,width:cardW-36});
+      body+=t(cx+18,cardY+162,`${fmt(s.km)} km`,{size:21,font:p.number,color:isFar?p.accent:p.ink,width:cardW-36});
+    });
+  }
 
   // Bottom 3 stats
-  body+=line('M84 1140 H1116',p.frame,1.4);
+  body+=line('M84 1144 H1116',p.frame,1.4);
   const stats=[
     {val:fmt(b.km),unit:'',sub:`公里 · 占全年 ${b.shareOfYearKm}%`,col:p.ink},
     {val:String(b.flightCount),unit:' 段',sub:`${b.departures} 次往返出发`,col:p.accent},
@@ -382,8 +410,8 @@ function burst(model,page,p,d){
   ];
   stats.forEach((s,i)=>{
     const sx=84+i*352;
-    if(i>0)body+=line(`M${sx-24} 1180 V1350`,p.frame,1.2);
-    body+=t(sx,1295,s.val+s.unit,{size:82,font:p.number,color:s.col,width:320});
+    if(i>0)body+=line(`M${sx-24} 1182 V1352`,p.frame,1.2);
+    body+=t(sx,1296,s.val+s.unit,{size:82,font:p.number,color:s.col,width:320});
     body+=t(sx,1352,s.sub,{size:25,color:p.muted,width:320});
   });
   return body;
@@ -683,15 +711,20 @@ function horizons(model,page,p,d){
     gridY=650;
   }
 
-  // 4-column city stamp matrix (up to 16 cities)
-  const shownCities=cities.slice(0,16);
-  const cols=4,cellW=(1032-(cols-1)*16)/cols,cellH=112;
+  // Adaptive city stamp matrix (4x4 up to 16, symmetric 6x3 for 18, 5x4 for 17/19/20, 6x4 up to 24)
+  const shownCities=cities.slice(0,24);
+  const nCities=shownCities.length;
+  const cols=nCities<=16?4:(nCities===18||nCities>20)?6:5;
+  const rowsCount=Math.max(1,Math.ceil(nCities/cols));
+  const gapX=cols>=6?14:16,gapY=rowsCount<=3?18:14;
+  const cellW=(1032-(cols-1)*gapX)/cols,cellH=rowsCount<=3?144:112;
+  const nameY=rowsCount<=3?64:52,dateY=rowsCount<=3?104:86;
   shownCities.forEach((c,i)=>{
     const col=i%cols,row=Math.floor(i/cols);
-    const cx=84+col*(cellW+16),cy=gridY+row*(cellH+16);
+    const cx=84+col*(cellW+gapX),cy=gridY+row*(cellH+gapY);
     body+=rect(cx,cy,cellW,cellH,p.panel,`rx="12" stroke="${p.panelStroke}" stroke-width="1.2"`);
-    body+=t(cx+cellW/2,cy+52,c.name,{size:27,weight:600,anchor:'middle',width:cellW-20});
-    body+=t(cx+cellW/2,cy+86,fmtShort(c.date),{size:18,font:p.mono,color:p.muted,anchor:'middle'});
+    body+=t(cx+cellW/2,cy+nameY,c.name,{size:cols>=6?25:27,weight:600,anchor:'middle',width:cellW-20});
+    body+=t(cx+cellW/2,cy+dateY,fmtShort(c.date),{size:17.5,font:p.mono,color:p.muted,anchor:'middle'});
   });
 
   body+=line('M84 1245 H1116',p.frame,1.4);
