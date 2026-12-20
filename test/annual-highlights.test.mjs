@@ -134,10 +134,13 @@ test('洲际合集优先采用地面到访城市而非转机枢纽，且九宫�
 
   const story=createYearReview(view,{theme:'life',style:'atlas',format:'story',profile:{displayName:'TESTER'}});
   const burstIdx=story.pages.findIndex(p=>p.id==='burst');
+  const slowIdx=story.pages.findIndex(p=>p.id==='slow-trip');
   const horizonsIdx=story.pages.findIndex(p=>p.id==='horizons');
   const burstSvg=reviewPageSvg(story,burstIdx);
+  const slowSvg=reviewPageSvg(story,slowIdx);
   const horizonsSvg=reviewPageSvg(story,horizonsIdx);
   assert.ok(burstSvg.includes('05 ·'));
+  assert.ok(!slowSvg.includes('stroke-dasharray="6 5"'),'confirmed slow-trip ground route chain must not dash the first leg');
   assert.ok(horizonsSvg.includes('18 座新城市'));
   assert.ok(horizonsSvg.includes('新点亮13'));
 });

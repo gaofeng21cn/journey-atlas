@@ -195,11 +195,13 @@ export function renderProjectedMap({flights=[],markers=[],world,p,x=72,y=440,w=1
   // Optional ordered ground/regional chain (e.g. slowTrip stops)
   let chainSvg='';
   if(Array.isArray(routeChain)&&routeChain.length>=2){
-    const pts=routeChain.filter(m=>validPoint([m.lat,m.lon])).map(m=>project([m.lat,m.lon]));
+    const validStops=routeChain.filter(m=>validPoint([m.lat,m.lon]));
+    const pts=validStops.map(m=>project([m.lat,m.lon]));
     for(let i=0;i<pts.length-1;i++){
       const [x1,y1]=pts[i],[x2,y2]=pts[i+1];
       const mx=(x1+x2)/2,my=(y1+y2)/2-14;
-      chainSvg+=`<path d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none" stroke="${isDark?'#E88556':'#C8532F'}" stroke-width="3.6" ${i===0?'stroke-dasharray="6 5"':''} opacity="0.92"/>`;
+      const dash=validStops[i]?.dashed?'stroke-dasharray="6 5"':'';
+      chainSvg+=`<path d="M${x1.toFixed(1)},${y1.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none" stroke="${isDark?'#E88556':'#C8532F'}" stroke-width="3.6" stroke-linecap="round" ${dash} opacity="0.92"/>`;
     }
   }
 
