@@ -14,6 +14,18 @@ const clean = value => String(value || '').trim().toLowerCase()
   .replace(/(?:特别行政区|壮族自治区|维吾尔自治区|回族自治区|自治区|省|县|州|府|都|県|市)$/, '')
   .replace(/[·\s]/g, '');
 const coordinate = value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite);
+const round5 = value => Math.round(value * 1e5) / 1e5;
+const roundPoint = ([lon, lat]) => [round5(lon), round5(lat)];
+const roundGeometry = geometry => {
+  if (!geometry || typeof geometry !== 'object') return geometry;
+  if (geometry.type === 'Polygon') {
+    return { ...geometry, coordinates: geometry.coordinates.map(ring => ring.map(roundPoint)) };
+  }
+  if (geometry.type === 'MultiPolygon') {
+    return { ...geometry, coordinates: geometry.coordinates.map(poly => poly.map(ring => ring.map(roundPoint))) };
+  }
+  return geometry;
+};
 
 function ringsOf(geometry) {
   if (geometry.type === 'Polygon') return [geometry.coordinates];
@@ -30,7 +42,7 @@ function toTopology(features, objectName, { propertyId = 'id' } = {}) {
       const index = arcs.length;
       // A raw, untransformed TopoJSON arc is valid and keeps the generator
       // dependency-free. Each ring is independent so no topology is lost.
-      arcs.push(ring);
+      arcs.push(ring.map(roundPoint));
       return [index];
     }));
     const type = feature.geometry.type;
@@ -58,6 +70,7 @@ function selectUnits(units, contextFeatures, prefix, { idField = 'id', aliases =
     selected.push({
       ...feature,
       id,
+      geometry: roundGeometry(feature.geometry),
       properties: { ...feature.properties, name: unit.name, native: unit.native || feature.properties.name, english: unit.native || unit.name, unitId: id,
         ...(prefix==='JP-'?{id:Number(unit.id),nam_ja:unit.native}: {}) },
     });
