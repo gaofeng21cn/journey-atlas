@@ -2,7 +2,7 @@
   "schema_version": "opl.package.v2",
   "identity": {
     "id": "journey-atlas",
-    "version": "0.5.0",
+    "version": "0.5.1",
     "intent": "app",
     "name": {
       "zh-CN": "Journey Atlas",
