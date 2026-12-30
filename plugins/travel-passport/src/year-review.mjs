@@ -14,7 +14,7 @@ const fmt=n=>Number(n).toLocaleString('en-US');
 const present=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const metric=(value,unit,label)=>({value:String(value),unit,label});
 const nonnegative=(v,name)=>{if(v!==undefined&&!present(v))throw new Error(`${name}须为非负数`);return v;};
-const themeSections=(sections,theme)=>sections.filter(s=>theme==='life'||theme==='travel'&&s.id==='travel'||theme==='creation'&&s.id!=='travel');
+const themeSections=(sections,theme)=>sections.filter(s=>s.id==='energy'?theme==='life':(theme==='life'||theme==='travel'&&s.id==='travel'||theme==='creation'&&s.id!=='travel'));
 const fmtShort=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))?`${d.slice(5,7)}.${d.slice(8,10)}`:/^\d{4}-\d{2}$/.test(String(d||''))?`${d.slice(5,7)}月`:String(d||'').slice(5)||String(d||'');
 const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180;
 
@@ -23,7 +23,7 @@ function hasRichHighlights(h){
 }
 
 function storyPages(model,{strict=true}={}){
-  const candidates=new Map(),g=model.github||{},a=model.ai||{},travel=model.travelMetrics||{},h=model.highlights;
+  const candidates=new Map(),g=model.github||{},a=model.ai||{},e=model.energy,travel=model.travelMetrics||{},h=model.highlights;
   const add=(id,title,details={})=>candidates.set(id,{id,kind:'story',title,...details});
   const sections=new Map(model.sections.map(s=>[s.id,s]));
   for(const s of model.sections)add(s.id,s.name,{section:s});
@@ -32,19 +32,23 @@ function storyPages(model,{strict=true}={}){
     if(present(g.activeDays))add('active','活跃的日子',{lines:[`${fmt(g.activeDays)} 天有贡献记录`]});
     if(present(g.repositoriesWithCommits))add('repositories','创造的范围',{lines:[`${fmt(g.repositoriesWithCommits)} 个仓库有提交贡献`]});
     if(g.activeDays>0&&present(g.commitContributions))add('cadence','提交的密度',{lines:[`${fmt(g.commitContributions)} 次提交贡献，${fmt(g.activeDays)} 个活跃日，平均每个活跃日 ${(g.commitContributions/g.activeDays).toFixed(1)} 次`]});
+    if(model.theme==='life')add('github-road','云端与在途同频',{section:sections.get('github')});
   }
   if(sections.has('ai')&&present(a.cacheReadPercent))add('cache','Token 构成',{section:{metrics:[metric(a.cacheReadPercent,'%','缓存读取')],notes:[]}});
   if(sections.has('github')||sections.has('ai'))add('creation-ai','把想法写进现实',{section:sections.get('github')||sections.get('ai')});
+  if(model.theme==='life'&&e&&(sections.has('ai')||sections.has('github'))){
+    add('energy-ai','一人实验室的能量脉搏',{lines:[`${e.displayWanDu} 万度电 · ${a.totalTokens>=1e8?`${fmt(Math.round(a.totalTokens/1e8))} 亿 Token`:'AI 协同'}`]});
+  }
   if(model.projects.length&&model.theme!=='travel')add('projects','这一年的作品',{lines:model.projects.slice(0,4).flatMap(p=>[p.name,p.description].filter(Boolean))});
   if(model.theme!=='creation'){
     if(sections.has('travel')){
-      add('ledger','年度移动尺度',{section:sections.get('travel')});
+      add('ledger',model.theme==='life'&&e?'四维年度总账':'年度移动尺度',{section:sections.get('travel')});
       add('hero-atlas','全球航线主图',{section:sections.get('travel')});
     }
     if(h?.burst)add('burst',`${h.burst.dominantMonth||Number(h.burst.from.slice(5,7))} 月高密出行`,{lines:[`${fmt(h.burst.km)} 公里 · ${h.burst.flightCount} 段飞行`]});
     if(h?.slowTrip)add('slow-trip',h.slowTrip.name,{lines:[`${h.slowTrip.days} 天 · ${h.slowTrip.stops.length} 座城市`]});
     if(h?.longHaul)add('long-haul',h.longHaul.title,{lines:[`最远 ${h.longHaul.farthest?.name||''} · ${fmt(h.longHaul.farthest?.km||0)} 公里`]});
-    if(h?.sameDay)add('same-day',`${h.sameDay.count} 次极限当日归`,{lines:[`累计 ${fmt(h.sameDay.totalKm)} 公里`]});
+    if(h?.sameDay)add('same-day',`${h.sameDay.count} 次${h.sameDay.crossProvince?'跨省':''}极限当日归`,{lines:[`累计 ${fmt(h.sameDay.totalKm)} 公里`]});
     if(h?.horizons?.newCities?.length)add('horizons','新点亮版图',{lines:[`${h.horizons.newCountries.length} 个新国家 · ${h.horizons.newCities.length} 座新城市`]});
     if(model.memory)add('memory',model.memory.title,{lines:model.memory.lines});
     if(model.farthest)add('farthest','走向远方',{section:{metrics:[metric(fmt(model.farthest.km),'公里',`离${model.base.name}的直线距离`)],notes:[model.farthest.name]}});
@@ -65,6 +69,9 @@ function storyPages(model,{strict=true}={}){
 
   // Editorial Atlas 9-grid curation when rich annual highlights exist:
   // Slot #5 (index 4) is anchored to the Center Hero Global Flight Atlas.
+  // When life theme includes household/lab energy telemetry (Plan A: "能量守恒的 2026"),
+  // Slot #6 highlights Cloud & On-Road GitHub sync (with farthest coordinate embedded in #5)
+  // and Slot #8 pairs AI Tokens × Physical Grid Power pulse.
   if(model.theme!=='creation'&&hasRichHighlights(h)){
     const used=new Set(['cover']);
     const pick=(...ids)=>{for(const id of ids)if(candidates.has(id)&&!used.has(id)){used.add(id);return candidates.get(id);}return null;};
@@ -72,15 +79,18 @@ function storyPages(model,{strict=true}={}){
       ?['duration','frequency','visits','destinations','distance','departures','rhythm','github','ai','memory','farthest']
       :['duration','frequency','visits','destinations','distance','departures','memory','farthest'];
     const pickOrFallback=(...ids)=>pick(...ids,...fallbackPool);
+    const planALife=model.theme==='life'&&Boolean(e);
 
     const coverPage={id:'cover',kind:'cover',title:model.title,subtitle:reviewThemes.find(t=>t.id===model.theme).name};
     const slot2=pickOrFallback('ledger','travel');
     const slot3=pickOrFallback('burst','memory','frequency');
     const slot4=pickOrFallback('slow-trip','visits','destinations');
     const slot5=pick('hero-atlas','travel')||pickOrFallback('distance');
-    const slot6=pickOrFallback('long-haul','farthest');
+    const slot6=planALife?pickOrFallback('github-road','long-haul','farthest'):pickOrFallback('long-haul','farthest');
     const slot7=pickOrFallback('same-day','duration','distance');
-    const slot8=model.theme==='life'?pickOrFallback('creation-ai','github','ai','projects'):pickOrFallback('duration','distance','departures','visits');
+    const slot8=planALife
+      ?pickOrFallback('energy-ai','creation-ai','github','ai','projects')
+      :(model.theme==='life'?pickOrFallback('creation-ai','github','ai','projects'):pickOrFallback('duration','distance','departures','visits'));
     const slot9=pick('horizons')||{id:'closing',kind:'story',title:'这一年的坐标',lines:[model.title]};
     const curated=[coverPage,slot2,slot3,slot4,slot5,slot6,slot7,slot8,slot9].filter(Boolean);
     if(curated.length===9)return curated;
@@ -154,10 +164,49 @@ function normalizeRichAi(t){
   return Object.keys(out).length?out:null;
 }
 
+// Physical Grid Power telemetry (strictly kWh / 万度 only; zero currency fields accepted or stored)
+function normalizeRichEnergy(e){
+  if(!e||typeof e!=='object')return null;
+  if(e.totalKwh!==undefined)nonnegative(e.totalKwh,'Energy totalKwh');
+  if(e.lastYearKwh!==undefined)nonnegative(e.lastYearKwh,'Energy lastYearKwh');
+  const parsedWan=typeof e.displayWanDu==='string'&&/^\d+(?:\.\d+)?$/.test(e.displayWanDu.trim())?Number(e.displayWanDu.trim()):null;
+  const totalKwh=present(e.totalKwh)?Number(e.totalKwh):(parsedWan!==null?parsedWan*10000:null);
+  if(!present(totalKwh)||totalKwh<=0)return null;
+  const displayWanDu=typeof e.displayWanDu==='string'&&e.displayWanDu.trim()
+    ?e.displayWanDu.trim()
+    :(totalKwh/10000).toFixed(2);
+  const out={totalKwh,displayWanDu};
+  if(present(e.lastYearKwh))out.lastYearKwh=Number(e.lastYearKwh);
+  if(typeof e.yoyPercent==='number'&&Number.isFinite(e.yoyPercent))out.yoyPercent=Number(e.yoyPercent);
+  if(Array.isArray(e.monthlyKwh)&&e.monthlyKwh.length===12&&e.monthlyKwh.every(present)){
+    out.monthlyKwh=e.monthlyKwh.map(Number);
+  }
+  if(Array.isArray(e.decemberDaily)&&e.decemberDaily.length>=7&&e.decemberDaily.length<=31&&e.decemberDaily.every(present)){
+    out.decemberDaily=e.decemberDaily.map(Number);
+  }
+  if(e.awayWindow&&present(e.awayWindow.avgKwh)){
+    out.awayWindow={
+      from:String(e.awayWindow.from||''),
+      to:String(e.awayWindow.to||''),
+      days:present(e.awayWindow.days)?Math.round(e.awayWindow.days):0,
+      avgKwh:Number(e.awayWindow.avgKwh),
+      label:String(e.awayWindow.label||''),
+    };
+  }
+  if(e.peakDay&&present(e.peakDay.kwh)&&e.peakDay.date){
+    out.peakDay={
+      date:String(e.peakDay.date),
+      kwh:Number(e.peakDay.kwh),
+      ...(present(e.peakDay.nextDayCommits)?{nextDayCommits:Math.round(e.peakDay.nextDayCommits)}:{}),
+    };
+  }
+  return out;
+}
+
 export function createYearReview(view,{theme='life',style='atlas',format='single',profile={}}={}){
   if(!reviewThemes.some(t=>t.id===theme)||!reviewStyles.some(s=>s.id===style)||!reviewFormats.some(f=>f.id===format))throw new Error('请选择已有的年度主题、风格与形式');
   if(!Number.isInteger(view?.year))throw new Error('年度总结缺少有效年份');
-  const g=profile.github,t=profile.tokscale,availableSections=[];
+  const g=profile.github,t=profile.tokscale,energy=normalizeRichEnergy(profile.energy),availableSections=[];
   for(const [key,v]of Object.entries(g||{}))if(['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays','totalContributions','restrictedContributions','pullRequests','newRepositories'].includes(key)){
     nonnegative(v,`GitHub ${key}`);if(v!==undefined&&!Number.isInteger(v))throw new Error(`GitHub ${key} 须为非负整数`);
   }
@@ -175,6 +224,15 @@ export function createYearReview(view,{theme='life',style='atlas',format='single
     notes:(profile.destinations||view.cities?.map(c=>c.name)||[]).slice(0,5),
     mobility:{km:Math.round(view.metrics.totalKm),hours:view.metrics.flightHours,cities:view.metrics.cities,countries:view.metrics.countries},
     includesPlanned:Boolean(view.policy?.includePlanned)});
+  if(energy){
+    availableSections.push({
+      id:'energy',
+      name:'能量',
+      eyebrow:'GRID POWER',
+      metrics:[metric(energy.displayWanDu,'万度','年度算力与生活电量')],
+      notes:[`全年累计 ${fmt(Math.round(energy.totalKwh))} 度`],
+    });
+  }
   const sections=themeSections(availableSections,theme);
   if(!sections.length)throw new Error('该主题暂无数据；请在年度配置中提供 GitHub 或 Tokscale 快照，或选择旅行主题');
   const memory=profile.memory||view.memory;
@@ -190,6 +248,8 @@ export function createYearReview(view,{theme='life',style='atlas',format='single
     newCities:view.newCities||[],
     github:normalizeRichGitHub(g),
     ai:normalizeRichAi(t),
+    energy:theme==='life'?energy:null,
+    rawEnergy:energy,
     base:view.base,farthest:view.farthest,travelMetrics:view.metrics,
     destinations:(profile.destinations||view.cities?.map(c=>c.name)||[]).slice(0,5),
     flightDurationKnown:(view.routes||[]).filter(r=>r.mode==='飞机'&&r.countDuration!==false).every(r=>travelTime(r).minutes!==null),
@@ -207,7 +267,8 @@ export function selectYearReview(base,{theme=base.theme,style=base.style,format=
   const sections=themeSections(base.availableSections||base.sections,theme);
   if(!sections.length)throw new Error('这个年度尚无该主题数据，请先补充年度快照。');
   const title=base.themeTitles?.[theme]||defaultTitle(theme);
-  const model={...base,theme,style,format,title,sections};
+  const energy=theme==='life'?(base.rawEnergy||base.energy||null):null;
+  const model={...base,theme,style,format,title,sections,energy};
   const story=storyPages(model,{strict:format==='story'});
   return {...model,storyPages:story,pages:format==='single'?[{id:'overview',kind:'overview',title}]:story};
 }
@@ -266,11 +327,18 @@ function buildOverviewChapters(model){
     });
   }
   if(h?.sameDay){
+    const sd=h.sameDay;
+    const rightMeta=sd.flightCount>0&&sd.railCount>0
+      ?`${sd.flightCount}飞+${sd.railCount}铁 · ${fmt(sd.totalKm)} km`
+      :`${sd.count} 次 · ${fmt(sd.totalKm)} km`;
+    const descText=sd.trips.length>4
+      ?sd.trips.map(t=>t.city).join(' · ')
+      :sd.trips.map(t=>`${fmtShort(t.date)} ${t.city}`).join(' · ');
     chapters.push({
       tag:'04 / SAME-DAY',
-      right:`${h.sameDay.count} 次 · ${fmt(h.sameDay.totalKm)} km`,
-      title:`${h.sameDay.count} 次极限当日归`,
-      desc:h.sameDay.trips.map(t=>`${fmtShort(t.date)} ${t.city}`).slice(0,4).join(' · '),
+      right:rightMeta,
+      title:`${sd.count} 次${sd.crossProvince?'跨省':''}极限当日归`,
+      desc:descText,
     });
   }
   return chapters.slice(0,4);
@@ -536,10 +604,10 @@ export function reviewPageSvg(model,pageIndex=0,{assets={}}={}){
       yCursor+=model.sections.length*(cardH+22)+16;
     }
 
-    // Dual-Track Creation x AI dark footer strip
+    // Dual-Track Creation x AI (× Grid Power) dark footer strip
     if(chapters.length&&(model.github||model.ai)){
-      const g=model.github||{},a=model.ai||{},span=g.activeSpan,road=g.onRoad;
-      const hasRichStory=Boolean(span||road||g.bornOnRoad?.length||g.monthlyContributions?.length);
+      const g=model.github||{},a=model.ai||{},e=model.energy,span=g.activeSpan,road=g.onRoad;
+      const hasRichStory=Boolean(span||road||g.bornOnRoad?.length||g.monthlyContributions?.length||e);
       const boxH=hasRichStory?210:176;
       const fy=Math.min(1502-boxH,Math.max(yCursor,1274));
       const fit=(val,maxPx,baseSize,floor=19)=>{
@@ -573,13 +641,16 @@ export function reviewPageSvg(model,pageIndex=0,{assets={}}={}){
       if(model.ai){
         const ax=model.github?652:98,maxRight=model.github?450:950;
         if(model.github)svg+=`<path d="M624 ${fy+26} V${fy+boxH-26}" stroke="rgba(212,175,122,0.24)" stroke-width="1.3"/>`;
-        svg+=t(ax,fy+40,'AI · TOKSCALE',{size:19,fill:'#D4AF7A',font:monoFont,weight:700,spacing:1.2});
+        svg+=t(ax,fy+40,e?'AI & GRID · 硅基与能量':'AI · TOKSCALE',{size:19,fill:'#D4AF7A',font:monoFont,weight:700,spacing:1.2});
         if(present(a.cacheReadPercent))svg+=t(1102,fy+40,`${a.cacheReadPercent}% CACHE`,{size:19,fill:'#9AB0C2',font:monoFont,weight:600,anchor:'end'});
         const aiVal=a.totalTokens>=1e8?`${fmt(Math.round(a.totalTokens/1e8))} 亿 Token`:`${fmt(a.totalTokens)} Token`;
-        svg+=t(ax,fy+96,aiVal,{size:36,fill:'#F4EFE6',font:serifFont});
-        const aiLine1=road?.burstDays
-          ?`远行 ${road.burstActiveDays}/${road.burstDays} 天全勤（${fmt(road.burstContributions)} 次贡献）`
-          :`与 AI 协同交付 · ${model.year} 快照`;
+        const aiHead=e?`${aiVal} · ${e.displayWanDu} 万度`:aiVal;
+        svg+=t(ax,fy+96,aiHead,{size:fit(aiHead,maxRight,35,23),fill:'#F4EFE6',font:serifFont});
+        const aiLine1=e
+          ?(e.awayWindow?`${fmt(a.sessionCount||0)} 次会话 · 离家 ${e.awayWindow.avgKwh} 度/日数字心跳`:`南网年度电量 ${e.displayWanDu} 万度 · ${fmt(a.sessionCount||0)} 次会话`)
+          :(road?.burstDays
+            ?`远行 ${road.burstActiveDays}/${road.burstDays} 天全勤（${fmt(road.burstContributions)} 次贡献）`
+            :`与 AI 协同交付 · ${model.year} 快照`);
         svg+=t(ax,fy+140,aiLine1,{size:fit(aiLine1,maxRight,21.5,19),fill:'#9AB0C2'});
         if(hasRichStory){
           const bornList=g.bornOnRoad?.length

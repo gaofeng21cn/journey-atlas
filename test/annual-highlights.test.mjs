@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {annualView} from '../plugins/travel-passport/scripts/annual-data.mjs';
-import {createYearReview,reviewPageSvg} from '../plugins/travel-passport/src/year-review.mjs';
+import {createYearReview,selectYearReview,reviewPageSvg} from '../plugins/travel-passport/src/year-review.mjs';
 
-const place=(id,name,country,first,lat,lon)=>({id,name,country,first,lat,lon,status:'已到访',include:true,level:'城市/城镇',source:'trip.md'});
+const place=(id,name,country,first,lat,lon,regionCode='')=>({id,name,country,first,lat,lon,regionCode,status:'已到访',include:true,level:'城市/城镇',source:'trip.md'});
 const route=(id,date,km,cities,points,extra={})=>({id,date,startDate:date,endDate:date,km,mode:'飞机',minutes:120,cities,points,names:cities,include:true,...extra});
 const visit=(id,placeId,startDate,endDate,journeyId)=>({id,placeId,startDate,endDate,activity:'地面到访',include:true,journeyId});
 
@@ -145,3 +145,85 @@ test('洲际合集优先采用地面到访城市而非转机枢纽，且九宫�
   assert.ok(horizonsSvg.includes('新点亮13'));
 });
 
+test('跨省全模式当日归同时识别航空与高铁并剔除省内当日往返，且能量守恒模式排布Plan A九宫格',()=>{
+  const year=2027;
+  const atlas=syntheticYearAtlas(year);
+  atlas.locationLayer.places[0].regionCode='CN-44';
+  atlas.locationLayer.places.find(p=>p.id==='SD1').regionCode='CN-11';
+  atlas.locationLayer.places.push(
+    {id:'TN-BASE-SOUTH',name:'基地城南站',country:'中国',lat:22.99,lon:113.26,status:'途经/机场',include:true,level:'交通节点'},
+    place('HSR-1','湘江城','中国','2021-06-01',28.2,112.97,'CN-43'),
+    place('HSR-2','邕江城','中国','2019-05-01',22.82,108.36,'CN-45'),
+    place('HSR-3','苍梧城','中国',`${year}-12-25`,23.47,111.28,'CN-45'),
+    place('INTRA-1','省内湾城','中国','2018-03-01',22.55,114.05,'CN-44'),
+  );
+  atlas.routes.push(
+    route('G1-IN',`${year}-03-07`,681,[],[[22.99,113.26],[28.2,112.97]],{mode:'铁路',vehicle:'高铁',names:['基地城南站','湘江城'],nodeIds:['TN-BASE-SOUTH','HSR-1'],nodePlaceIds:['','HSR-1']}),
+    route('G1-OUT',`${year}-03-07`,681,[],[[28.2,112.97],[22.99,113.26]],{mode:'铁路',vehicle:'高铁',names:['湘江城','基地城南站'],nodeIds:['HSR-1','TN-BASE-SOUTH'],nodePlaceIds:['HSR-1','']}),
+    route('G2-IN',`${year}-12-09`,575,[],[[22.99,113.26],[22.82,108.36]],{mode:'铁路',vehicle:'高铁',names:['基地城南站','邕江城'],nodeIds:['TN-BASE-SOUTH','HSR-2'],nodePlaceIds:['','HSR-2']}),
+    route('G2-OUT',`${year}-12-09`,575,[],[[22.82,108.36],[22.99,113.26]],{mode:'铁路',vehicle:'高铁',names:['邕江城','基地城南站'],nodeIds:['HSR-2','TN-BASE-SOUTH'],nodePlaceIds:['HSR-2','']}),
+    route('G3-IN',`${year}-12-25`,260,[],[[22.99,113.26],[23.47,111.28]],{mode:'铁路',vehicle:'高铁',names:['基地城南站','苍梧城'],nodeIds:['TN-BASE-SOUTH','HSR-3'],nodePlaceIds:['','HSR-3']}),
+    route('G3-OUT',`${year}-12-25`,257,[],[[23.47,111.28],[22.99,113.26]],{mode:'铁路',vehicle:'高铁',names:['苍梧城','基地城南站'],nodeIds:['HSR-3','TN-BASE-SOUTH'],nodePlaceIds:['HSR-3','']}),
+    route('INTRA-IN',`${year}-12-23`,103,[],[[22.99,113.26],[22.55,114.05]],{mode:'地面交通',names:['基地城南站','省内湾城'],nodeIds:['TN-BASE-SOUTH','INTRA-1'],nodePlaceIds:['','INTRA-1']}),
+    route('INTRA-OUT',`${year}-12-23`,102,[],[[22.55,114.05],[22.99,113.26]],{mode:'地面交通',names:['省内湾城','基地城南站'],nodeIds:['INTRA-1','TN-BASE-SOUTH'],nodePlaceIds:['INTRA-1','']}),
+  );
+  atlas.visitInstances.push(
+    visit('VH1','HSR-1',`${year}-03-07`,`${year}-03-07`,'J-SD1'),
+    visit('VH2','HSR-2',`${year}-12-09`,`${year}-12-09`,'J-SD1'),
+    visit('VH3','HSR-3',`${year}-12-25`,`${year}-12-25`,'J-SD1'),
+    visit('VI1','INTRA-1',`${year}-12-23`,`${year}-12-23`,'J-SD1'),
+  );
+
+  const view=annualView(atlas,{year,basePlaceId:'BASE'});
+  const sd=view.highlights.sameDay;
+  assert.equal(sd.count,4);
+  assert.equal(sd.flightCount,1);
+  assert.equal(sd.railCount,3);
+  assert.equal(sd.crossProvince,true);
+  assert.deepEqual(sd.trips.map(t=>t.city),['湘江城','快闪城','邕江城','苍梧城']);
+  assert.equal(sd.trips.at(-1).isNewCity,true);
+
+  const profile={
+    displayName:'TESTER',
+    github:{
+      activeDays:281,commitContributions:41195,repositoriesWithCommits:100,longestStreakDays:216,
+      totalContributions:45933,newRepositories:89,
+      monthlyContributions:[0,3,146,3015,6036,5793,8585,3608,2070,1216,4741,10720],
+      peakDay:{date:`${year}-12-22`,contributions:1061},
+      activeSpan:{from:`${year}-03-29`,to:`${year}-12-30`,spanDays:277,activeDays:276,currentStreakDays:60,pauseDate:`${year}-10-31`,pausePlace:'熊猫基地与三星堆'},
+      onRoad:{flightDays:32,activeFlightDays:32,flightDayContributions:3238},
+      bornOnRoad:[{date:`${year}-11-09`,name:'journey-atlas',context:'旅途沉淀航图'}],
+    },
+    tokscale:{totalTokens:894180136371,cacheReadPercent:93.7,sessionCount:63393,activeDays:335},
+    energy:{
+      displayWanDu:'1.28',
+      totalKwh:12820.47,
+      yoyPercent:18.2,
+      decemberDaily:[23,32,34,33,38,44,35,37,33,25,18,17,19,16,16,16,16,17,19,73,88.5,61,40,38,49,58,48,55,41],
+      awayWindow:{from:`${year}-12-11`,to:`${year}-12-19`,days:9,avgKwh:17.0},
+      peakDay:{date:`${year}-12-21`,kwh:88.5,nextDayCommits:1061},
+    },
+  };
+  const story=createYearReview(view,{theme:'life',style:'atlas',format:'story',profile});
+  assert.deepEqual(story.pages.map(p=>p.id),['cover','ledger','burst','slow-trip','hero-atlas','github-road','same-day','energy-ai','horizons']);
+
+  const extractFontSizes=svg=>[...svg.matchAll(/font-size="([0-9.]+)"/g)].map(m=>Number(m[1]));
+  for(let i=0;i<9;i++){
+    const svg=reviewPageSvg(story,i);
+    assert.ok(Math.min(...extractFontSizes(svg))>=24.5);
+    assert.ok(!/[¥$]/.test(svg),'story card must not display currency symbols');
+  }
+  assert.ok(reviewPageSvg(story,0).includes('1.28 万度电'));
+  assert.ok(reviewPageSvg(story,1).includes('四维年度总账'));
+  assert.ok(reviewPageSvg(story,4).includes('年度最远'));
+  assert.ok(reviewPageSvg(story,5).includes('32/32'));
+  assert.ok(reviewPageSvg(story,6).includes('1 次航空 + 3 次高铁'));
+  assert.ok(reviewPageSvg(story,7).includes('8,942'));
+  assert.ok(reviewPageSvg(story,7).includes('17.0 度/日'));
+
+  const creation=selectYearReview(story,{theme:'creation',format:'story'});
+  for(let i=0;i<9;i++){
+    const svg=reviewPageSvg(creation,i);
+    assert.ok(!svg.includes('万度'),'creation theme must not leak household electricity');
+  }
+});

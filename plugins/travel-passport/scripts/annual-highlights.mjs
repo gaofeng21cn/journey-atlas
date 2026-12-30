@@ -36,32 +36,132 @@ function extractMonthlyFlights(routes,plannedSet){
   return {months,peakCount,peakMonths};
 }
 
-function extractSameDay(routes,baseName){
-  const flights=routes.filter(r=>r.mode==='飞机'&&isoDate(startOf(r))&&Array.isArray(r.cities)&&r.cities.length>=2);
+function extractSameDay(atlas,routes,view,plannedSet){
+  const baseName=view.base?.name||'';
+  if(!baseName)return null;
+  const placeIndex=new Map((atlas?.locationLayer?.places||[]).map(p=>[p.id,p]));
+  const basePlace=placeIndex.get(view.base?.id)||view.base||{};
+  const baseRegion=basePlace.regionCode||'';
+  const newCityNames=new Set((view.newCities||[]).map(c=>c.name));
+
+  const cityMetaByPlaceId=new Map();
+  const cityMetaByName=new Map();
+  for(const p of atlas?.locationLayer?.places||[]){
+    if(p.include===false||p.status!=='已到访'||['交通节点','行政区','区域接续'].includes(p.level))continue;
+    const meta={placeId:p.id,city:p.name,regionCode:p.regionCode||'',country:p.country||''};
+    cityMetaByPlaceId.set(p.id,meta);
+    if(!cityMetaByName.has(p.name))cityMetaByName.set(p.name,meta);
+  }
+  for(const c of view.cities||[]){
+    const firstPid=(c.placeIds||[])[0]||c.id;
+    const p=placeIndex.get(firstPid)||{};
+    const meta={placeId:c.id,city:c.name,regionCode:p.regionCode||'',country:c.country||p.country||''};
+    for(const pid of c.placeIds||[c.id])cityMetaByPlaceId.set(pid,meta);
+    cityMetaByName.set(c.name,meta);
+  }
+
+  const resolveEndpoint=(r,atEnd)=>{
+    const idx=atEnd?-1:0;
+    const pid=r.nodePlaceIds?.at(idx)||r.nodeIds?.at(idx)||'';
+    if(pid&&placeIndex.has(pid)){
+      const p=placeIndex.get(pid);
+      if(p.id===view.base?.id||p.name===baseName){
+        return {isBase:true,city:baseName,placeId:view.base?.id||p.id,regionCode:baseRegion,country:basePlace.country||''};
+      }
+      if(p.level==='交通节点'){
+        if(p.parentId===view.base?.id||p.name.startsWith(baseName)){
+          return {isBase:true,city:baseName,placeId:view.base?.id||'',regionCode:baseRegion,country:basePlace.country||''};
+        }
+        if(p.parentId&&cityMetaByPlaceId.has(p.parentId)){
+          return {isBase:false,...cityMetaByPlaceId.get(p.parentId)};
+        }
+      }else{
+        const meta=cityMetaByPlaceId.get(p.id)||{placeId:p.id,city:p.name,regionCode:p.regionCode||'',country:p.country||''};
+        return {isBase:meta.city===baseName,...meta};
+      }
+    }
+    const cname=r.cities?.at(idx)||'';
+    if(cname){
+      if(cname===baseName)return {isBase:true,city:baseName,placeId:view.base?.id||'',regionCode:baseRegion,country:basePlace.country||''};
+      const meta=cityMetaByName.get(cname)||{placeId:'',city:cname,regionCode:'',country:''};
+      return {isBase:false,...meta};
+    }
+    const rname=r.names?.at(idx)||'';
+    if(rname){
+      if(rname===baseName||rname.startsWith(baseName)){
+        return {isBase:true,city:baseName,placeId:view.base?.id||'',regionCode:baseRegion,country:basePlace.country||''};
+      }
+      const stripped=rname.replace(/(?:南站|东站|北站|西站|站)$/u,'');
+      if(cityMetaByName.has(stripped))return {isBase:false,...cityMetaByName.get(stripped)};
+    }
+    return null;
+  };
+
+  const yearPrefix=String(view.year||'');
+  const maxDate=String(view.asOf||`${yearPrefix}-12-31`);
+  const sourcePool=Array.isArray(atlas?.referenceRoutes)&&atlas.referenceRoutes.length?atlas.referenceRoutes:routes;
+  const candidateLegs=sourcePool.filter(r=>{
+    if(r.include===false||plannedSet.has(r.id))return false;
+    if(r.recordType&&r.recordType!=='旅行航段')return false;
+    const d=startOf(r);
+    if(!isoDate(d)||(yearPrefix&&!d.startsWith(yearPrefix))||d>maxDate)return false;
+    return ['飞机','铁路','公路','地面交通','轮渡'].includes(r.mode);
+  });
+
   const byDate=new Map();
-  for(const r of flights){
+  for(const r of candidateLegs){
+    const start=resolveEndpoint(r,false),end=resolveEndpoint(r,true);
+    if(!start||!end||start.isBase===end.isBase)continue;
     const d=startOf(r);
     if(!byDate.has(d))byDate.set(d,[]);
-    byDate.get(d).push(r);
+    byDate.get(d).push({route:r,start,end});
   }
+
   const trips=[];
   for(const [date,list] of [...byDate.entries()].sort((a,b)=>a[0].localeCompare(b[0]))){
-    const out=list.filter(r=>r.cities[0]===baseName&&r.cities.at(-1)!==baseName);
-    const back=list.filter(r=>r.cities[0]!==baseName&&r.cities.at(-1)===baseName);
+    const out=list.filter(x=>x.start.isBase&&!x.end.isBase);
+    const back=list.filter(x=>!x.start.isBase&&x.end.isBase);
     const usedBack=new Set();
     for(const o of out){
-      const dest=o.cities.at(-1);
-      const match=back.find((b,idx)=>!usedBack.has(idx)&&b.cities[0]===dest);
-      if(!match)continue;
-      usedBack.add(back.indexOf(match));
-      const km=Math.round((o.km||0)+(match.km||0));
-      trips.push({date,city:dest,km,routeIds:[o.id,match.id]});
+      const dest=o.end;
+      const matchIdx=back.findIndex((b,idx)=>!usedBack.has(idx)&&b.start.city===dest.city);
+      if(matchIdx<0)continue;
+      usedBack.add(matchIdx);
+      const match=back[matchIdx];
+      if(baseRegion&&dest.regionCode&&dest.regionCode===baseRegion)continue;
+      const rOut=o.route,rBack=match.route;
+      const mode=(rOut.mode==='飞机'||rBack.mode==='飞机')
+        ?'航空'
+        :(rOut.vehicle==='高铁'||rBack.vehicle==='高铁')
+          ?'高铁'
+          :(rOut.mode==='铁路'||rBack.mode==='铁路')
+            ?'铁路'
+            :'地面';
+      const km=Math.round((rOut.km||0)+(rBack.km||0));
+      trips.push({
+        date,
+        city:dest.city,
+        placeId:dest.placeId||'',
+        regionCode:dest.regionCode||'',
+        mode,
+        km,
+        isNewCity:newCityNames.has(dest.city),
+        routeIds:[rOut.id,rBack.id],
+      });
     }
   }
   if(!trips.length)return null;
   const maxKm=Math.max(...trips.map(t=>t.km));
+  const flightCount=trips.filter(t=>t.mode==='航空').length;
+  const railCount=trips.filter(t=>t.mode==='高铁'||t.mode==='铁路').length;
+  const groundCount=trips.filter(t=>t.mode==='地面').length;
+  const crossProvince=Boolean(baseRegion&&trips.every(t=>!t.regionCode||t.regionCode!==baseRegion));
   return {
     count:trips.length,
+    flightCount,
+    railCount,
+    groundCount,
+    crossProvince,
     totalKm:trips.reduce((s,t)=>s+t.km,0),
     trips:trips.map(t=>({...t,isLongest:t.km===maxKm})),
   };
@@ -157,7 +257,6 @@ function extractBurst(routes,view,plannedSet){
 
 function extractSlowTrip(atlas,view,inYearVisits){
   const newCityIds=new Set(view.newCities.map(c=>c.id));
-  const placeIndex=new Map(atlas.locationLayer.places.map(p=>[p.id,p]));
   const journeys=new Map((atlas.journeyLayer?.journeys||[]).map(j=>[j.id,j]));
   const cityByPlaceId=new Map();
   for(const c of view.cities)for(const pid of c.placeIds||[c.id])cityByPlaceId.set(pid,c);
@@ -217,8 +316,6 @@ function extractLongHaul(atlas,view,inYearVisits=[]){
   const cityByPlaceId=new Map();
   for(const c of view.cities)for(const pid of c.placeIds||[c.id])cityByPlaceId.set(pid,c);
 
-  // Map ground-visited non-base cities per journey / closureGroup so transit airports
-  // (e.g. Milan MXP or Madrid MAD) never displace actual ground destinations.
   const visitedCitiesByKey=new Map();
   for(const v of inYearVisits){
     const c=cityByPlaceId.get(v.placeId);
@@ -231,7 +328,6 @@ function extractLongHaul(atlas,view,inYearVisits=[]){
     if(!list.some(x=>x.id===c.id))list.push(c);
   }
 
-  // Group flight routes by journey / closureGroup
   const byJourney=new Map();
   for(const r of view.routes){
     if(r.mode!=='飞机')continue;
@@ -303,7 +399,6 @@ function extractLongHaul(atlas,view,inYearVisits=[]){
     });
   }
   if(!candidates.length)return null;
-  // Check if any distant region has >=2 trips (e.g., Europe trilogy)
   const byRegion=new Map();
   for(const c of candidates){
     if(!byRegion.has(c.region))byRegion.set(c.region,[]);
@@ -344,7 +439,7 @@ export function extractAnnualHighlights(atlas,view,inYearVisits=[]){
   const burst=extractBurst(routes,view,plannedSet);
   const slowTrip=extractSlowTrip(atlas,view,inYearVisits);
   const longHaul=extractLongHaul(atlas,view,inYearVisits);
-  const sameDay=extractSameDay(routes,view.base.name);
+  const sameDay=extractSameDay(atlas,routes,view,plannedSet);
   const horizons=extractHorizons(view);
   return {monthly,burst,slowTrip,longHaul,sameDay,horizons};
 }

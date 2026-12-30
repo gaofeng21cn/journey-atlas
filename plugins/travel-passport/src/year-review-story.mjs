@@ -266,7 +266,9 @@ function cover(model,p,d){
     ?`${model.year} 年度创造与 AI 志`
     :model.theme==='travel'
       ?`${model.year} 年度旅行与航图志`
-      :`${model.year} 年度移动与创造志`;
+      :model.energy
+        ?`${model.year} 年度移动 · 创造 · 能量志`
+        :`${model.year} 年度移动与创造志`;
   body+=pill(600,196,pillLabel,{align:'middle'});
   body+=d.rows(600,356,title,{size:84,minSize:64,width:1040,weight:700,anchor:'middle',spacing:4},112);
   body+=t(600,896,String(model.year),{size:306,font:p.number,weight:400,anchor:'middle',width:1040,color:p.ink});
@@ -286,19 +288,136 @@ function cover(model,p,d){
     if(known(model.travelMetrics?.flightCount))stats.push(`${fmt(model.travelMetrics.flightCount)} 段飞行`);
     if(known(model.travelMetrics?.totalKm))stats.push(`${fmt(Math.round(model.travelMetrics.totalKm))} 公里`);
     if(known(model.travelMetrics?.cities))stats.push(`${fmt(model.travelMetrics.cities)} 座城市`);
+  }else if(model.energy){
+    if(known(model.travelMetrics?.totalKm))stats.push(`${fmt(Math.round(model.travelMetrics.totalKm))} 公里`);
+    if(known(model.github?.commitContributions))stats.push(`${fmt(model.github.commitContributions)} 次提交`);
+    stats.push(`${model.energy.displayWanDu} 万度电`);
   }else{
     if(known(model.travelMetrics?.flightCount))stats.push(`${fmt(model.travelMetrics.flightCount)} 段飞行`);
     if(known(model.travelMetrics?.totalKm))stats.push(`${fmt(Math.round(model.travelMetrics.totalKm))} 公里`);
     if(known(model.github?.commitContributions))stats.push(`${fmt(model.github.commitContributions)} 次提交`);
   }
   body+=t(600,1076,stats.join('  ·  ')||model.sections.map(s=>s.name).join('  /  '),{size:35,minSize:31,color:p.ink,weight:600,anchor:'middle',width:1040,spacing:1});
-  const motto=model.theme==='creation'?'用代码与长上下文，把构想铸成系统。':'这一年，留下了自己的坐标与轨迹。';
+  const motto=model.theme==='creation'
+    ?'用代码与长上下文，把构想铸成系统。'
+    :model.energy
+      ?'碳基脚步、硅基算力与物理瓦特的能量守恒。'
+      :'这一年，留下了自己的坐标与轨迹。';
   body+=t(600,1164,motto,{size:33,minSize:30,color:p.gold,anchor:'middle',width:1000,opacity:0.95});
   return body;
 }
 
+function fmtCompactCount(n){
+  if(n>=1000)return `${(n/1000).toFixed(1)}k`;
+  return String(n);
+}
+
+function monthlyFlightsForModel(model){
+  if(model.highlights?.monthly?.months?.length===12){
+    return model.highlights.monthly.months.map(m=>Number(m.total||0));
+  }
+  const counts=Array.from({length:12},()=>0);
+  for(const fl of model.flights||[]){
+    if(/^\d{4}-(0[1-9]|1[0-2])/.test(fl.date||'')){
+      counts[Number(fl.date.slice(5,7))-1]+=Math.max(1,(fl.points?.length||2)-1);
+    }
+  }
+  return counts;
+}
+
 function ledger(model,page,p,d){
   const {t,line,rect,pill}=d,tm=model.travelMetrics||{},monthly=model.highlights?.monthly;
+
+  // Plan A Four-Dimensional Annual Ledger ("能量守恒的 2026") when life theme carries energy
+  if(model.theme==='life'&&model.energy){
+    const g=model.github||{},a=model.ai||{},e=model.energy;
+    const totalKm=Math.round(tm.totalKm||tm.flightKm||0);
+    const turns=((tm.totalKm||tm.flightKm||0)/40075).toFixed(2);
+    const aiVal=a.totalTokens>=1e8?fmt(Math.round(a.totalTokens/1e8)):fmt(a.totalTokens||0);
+    const aiUnit=a.totalTokens>=1e8?'亿 Token':'Token';
+    let body=pill(84,154,'四维年度总账');
+    body+=t(84,286,'行走、创造与算力的同频共振',{size:62,minSize:50,weight:700,width:1032});
+
+    const cards=[
+      {
+        tag:'TRAVEL',
+        val:fmt(totalKm),
+        unit:'km',
+        sub:`${fmt(tm.flightCount||0)} 段飞行 · 绕赤道 ${turns} 圈`,
+        col:p.ink,
+      },
+      {
+        tag:'GITHUB',
+        val:fmt(g.commitContributions||0),
+        unit:'次提交',
+        sub:`${fmt(g.repositoriesWithCommits||0)} 活跃仓 · ${fmt(g.activeDays||0)} 天在线`,
+        col:p.accent,
+      },
+      {
+        tag:'TOKSCALE',
+        val:aiVal,
+        unit:aiUnit,
+        sub:known(a.sessionCount)?`${fmt(a.sessionCount)} 次会话 · ${a.cacheReadPercent||0}% 缓存`:`${a.cacheReadPercent||0}% 缓存复用`,
+        col:p.gold,
+      },
+      {
+        tag:'GRID POWER',
+        val:e.displayWanDu,
+        unit:'万度',
+        sub:'南网累计 · 一人实验室',
+        col:p.ink,
+      },
+    ];
+    const cw=504,ch=212,gapX=24,gapY=20;
+    cards.forEach((c,i)=>{
+      const col=i%2,row=Math.floor(i/2);
+      const cx=84+col*(cw+gapX),cy=332+row*(ch+gapY);
+      const hi=i===1||i===3;
+      body+=rect(cx,cy,cw,ch,p.panel,`rx="16" stroke="${hi?p.accent:p.panelStroke}" stroke-opacity="${hi?0.45:1}" stroke-width="1.5"`);
+      body+=t(cx+26,cy+46,c.tag,{size:25,minSize:25,font:p.mono,color:p.gold,weight:700,spacing:1.2,width:cw-52});
+      body+=t(cx+26,cy+130,`${c.val} ${c.unit}`,{size:58,minSize:40,font:p.number,color:c.col,width:cw-52});
+      body+=t(cx+26,cy+182,c.sub,{size:28,minSize:26,color:p.muted,weight:600,width:cw-52});
+    });
+
+    // Bottom 12-Month Dual-Rhythm Bar Chart (y=808..1416)
+    const ghMonths=Array.isArray(g.monthlyContributions)&&g.monthlyContributions.length===12?g.monthlyContributions:null;
+    const flMonths=monthlyFlightsForModel(model);
+    body+=line('M84 804 H1116',p.frame,1.5);
+    if(ghMonths){
+      const maxGh=Math.max(1,...ghMonths),peakGhIdx=ghMonths.indexOf(maxGh);
+      const maxFl=Math.max(0,...flMonths),peakFlIdx=flMonths.indexOf(maxFl);
+      const rightTag=[`${peakGhIdx+1}月 ${fmtCompactCount(maxGh)}`,maxFl>0?`${peakFlIdx+1}月 ${maxFl}飞`:''].filter(Boolean).join(' · ');
+      body+=t(84,866,'逐月创造 × 飞行节律',{size:38,minSize:32,weight:700});
+      body+=t(1116,866,rightTag,{size:28,minSize:25,color:p.accent,weight:700,anchor:'end'});
+      const baseY=1234,maxH=286;
+      body+=line(`M84 ${baseY} H1116`,p.frame,1.5);
+      ghMonths.forEach((v,i)=>{
+        const bx=96+i*85,cx=bx+26;
+        const bh=v>0?Math.max(18,Math.round((v/maxGh)*maxH)):6,by=baseY-bh;
+        const isPeak=v>0&&v===maxGh;
+        body+=rect(bx,by,52,bh,isPeak?p.accent:v>0?p.ink:p.frame,'rx="8"');
+        if(v>0)body+=t(cx,by-12,fmtCompactCount(v),{size:25,minSize:25,font:p.sans,weight:700,color:isPeak?p.accent:p.ink,anchor:'middle'});
+        const fl=flMonths[i]||0;
+        body+=t(cx,baseY+44,fl>0?`${fl}飞`:'·',{size:25,minSize:25,font:p.sans,weight:700,color:fl===maxFl&&maxFl>0?p.accent:fl>0?p.gold:p.muted,anchor:'middle',opacity:fl>0?1:0.5});
+        body+=t(cx,baseY+88,String(i+1).padStart(2,'0'),{size:25,minSize:25,color:isPeak?p.accent:p.muted,weight:700,anchor:'middle'});
+      });
+      body+=t(84,1396,`${fmt(tm.countries||0)} 国 ${fmt(tm.cities||0)} 城 · 新点亮 ${fmt(tm.newCities||0)} 城`,{size:29,minSize:26,color:p.muted,weight:600,width:1032});
+    }else if(monthly?.months){
+      const max=Math.max(1,monthly.peakCount||1);
+      body+=t(84,866,'逐月飞行节奏',{size:38,weight:700});
+      const baseY=1286,maxH=320;
+      body+=line(`M84 ${baseY} H1116`,p.frame,1.5);
+      monthly.months.forEach((m,i)=>{
+        const bx=96+i*85,h=m.total?Math.max(24,(m.total/max)*maxH):8,by=baseY-h;
+        const isPeak=m.total>0&&m.total===monthly.peakCount;
+        body+=rect(bx,by,54,h,isPeak?p.accent:m.total>0?p.ink:p.frame,'rx="8"');
+        if(m.total>0)body+=t(bx+27,by-14,String(m.total),{size:26,minSize:25,font:p.sans,weight:700,color:isPeak?p.accent:p.ink,anchor:'middle'});
+        body+=t(bx+27,baseY+48,`${i+1}月`,{size:26,minSize:25,color:isPeak?p.accent:p.muted,weight:700,anchor:'middle'});
+      });
+    }
+    return body;
+  }
+
   let body=pill(84,154,'年度移动尺度');
   const totalKm=Math.round(tm.totalKm||tm.flightKm||0);
   body+=`<text x="84" y="362" fill="${p.ink}" font-family="${p.number}" font-size="158">${esc(fmt(totalKm))}<tspan dx="18" font-family="${p.body}" font-size="44" font-weight="700" fill="${p.muted}">公里</tspan></text>`;
@@ -391,7 +510,7 @@ function burst(model,page,p,d){
   const baseAnchor=xBase>=600?'end':'start';
   body+=t(baseTagX,440,`${model.base?.name||'基地'}原点 · ${Math.abs(baseLon).toFixed(1)}°${baseLon>=0?'E':'W'}`,{size:25,minSize:25,font:p.mono,color:p.gold,weight:700,anchor:baseAnchor});
 
-  // Spacious Bento Stop Grid (1 row for <=3 stops, 2 spacious rows for 4..6 stops so every label >= 25px-40px)
+  // Spacious Bento Stop Grid
   const shownStops=b.stops.slice(0,6);
   if(shownStops.length){
     const n=shownStops.length,maxStopKm=Math.max(1,...shownStops.map(s=>s.km||0));
@@ -458,7 +577,7 @@ function slowTrip(model,page,p,d,assets,id){
 }
 
 function heroAtlas(model,page,p,d,assets,id){
-  const {t,line}=d,tm=model.travelMetrics||{};
+  const {t,line,rect}=d,tm=model.travelMetrics||{};
   let body=t(600,188,`${model.year} 全球航线主图`,{size:26,minSize:25,font:p.mono,color:p.gold,weight:700,anchor:'middle',spacing:2.5});
   body+=t(600,276,`从${model.base?.name||'基地'}出发，连结世界`,{size:64,minSize:50,weight:700,anchor:'middle',width:1040});
 
@@ -468,9 +587,21 @@ function heroAtlas(model,page,p,d,assets,id){
   for(const c of (model.newCities||[]).slice(0,5)){
     if(validPoint([c.lat,c.lon])&&!markers.some(m=>m.name===c.name))markers.push({name:c.name,lat:c.lat,lon:c.lon,accent:true});
   }
-  body+=renderProjectedMap({flights:model.flights||[],markers,world:assets.world,p,x:76,y:332,w:1048,h:800,id:id+'-hero',darkPlate:true,labelSize:28});
+  const hasFarthestBanner=Boolean(model.farthest?.name&&known(model.farthest?.km));
+  const mapH=hasFarthestBanner?724:800;
+  body+=renderProjectedMap({flights:model.flights||[],markers,world:assets.world,p,x:76,y:332,w:1048,h:mapH,id:id+'-hero',darkPlate:true,labelSize:28});
 
-  body+=line('M84 1184 H1116',p.frame,1.5);
+  if(hasFarthestBanner){
+    body+=rect(76,1078,1048,80,'rgba(232,133,86,0.12)',`rx="14" stroke="rgba(232,133,86,0.45)" stroke-width="1.4"`);
+    const leftText=`年度最远 · ${model.farthest.name} ${fmt(model.farthest.km)} km`;
+    body+=t(110,1129,leftText,{size:31,minSize:26,weight:700,color:p.ink,width:580});
+    const rightText=model.newCountries?.length
+      ?`新点亮 · ${model.newCountries.join(' · ')}`
+      :`绕赤道 ${((tm.totalKm||tm.flightKm||0)/40075).toFixed(2)} 圈`;
+    body+=t(1090,1128,rightText,{size:28,minSize:25,weight:700,color:p.accent,anchor:'end',width:400});
+  }
+
+  body+=line('M84 1188 H1116',p.frame,1.5);
   const cols=[
     {val:fmt(tm.countries||0),label:'足迹国家与地区',col:p.gold},
     {val:fmt(tm.flightCount||0),label:'全年飞行航段',col:p.ink},
@@ -478,9 +609,9 @@ function heroAtlas(model,page,p,d,assets,id){
   ];
   cols.forEach((c,i)=>{
     const cx=256+i*344;
-    if(i>0)body+=line(`M${cx-172} 1218 V1386`,p.frame,1.3);
-    body+=t(cx,1310,c.val,{size:92,font:p.number,color:c.col,anchor:'middle'});
-    body+=t(cx,1376,c.label,{size:33,minSize:30,color:p.muted,weight:600,anchor:'middle'});
+    if(i>0)body+=line(`M${cx-172} 1222 V1390`,p.frame,1.3);
+    body+=t(cx,1314,c.val,{size:92,font:p.number,color:c.col,anchor:'middle'});
+    body+=t(cx,1380,c.label,{size:33,minSize:30,color:p.muted,weight:600,anchor:'middle'});
   });
   return body;
 }
@@ -506,50 +637,219 @@ function longHaul(model,page,p,d,assets,id){
   return body;
 }
 
-function sameDay(model,page,p,d){
-  const {t,line,rect,pill}=d,sd=model.highlights?.sameDay;
-  if(!sd?.trips?.length)return duration(model,page,p,d);
-  let body=pill(84,154,'年度特种兵时刻');
-  const cnNum=['','一','二','三','四','五','六','七','八','九','十'][sd.count]||String(sd.count);
-  body+=t(84,294,`${cnNum}次极限当日归`,{size:66,minSize:52,weight:700,width:1032});
-  body+=t(84,366,`早班机出发、同一天落回${model.base?.name||'基地'}的跨城往返`,{size:34,minSize:31,color:p.muted,width:1032});
+// Plan A Slot #6 (Light): Dedicated Cloud & On-Road GitHub Synergy Card
+function githubRoad(model,page,p,d){
+  const {t,line,rect,pill}=d,g=model.github||{},span=g.activeSpan,road=g.onRoad;
+  const pillLabel=road?.flightDays?`云端与在途 · ${road.activeFlightDays}/${road.flightDays} 飞行日在线`:'云端与在途同频';
+  let body=pill(84,154,pillLabel);
+  body+=t(84,288,'万里航程之上，代码从未断火',{size:62,minSize:50,weight:700,width:1032});
 
-  const shown=sd.trips.slice(0,5);
-  const gap=18,rowH=Math.min(184,Math.floor((810-(shown.length-1)*gap)/Math.max(1,shown.length)));
-  shown.forEach((tr,i)=>{
-    const y=422+i*(rowH+gap);
-    const hi=tr.isLongest;
-    const fill=hi?'rgba(232,133,86,0.15)':p.panel;
-    const stroke=hi?'rgba(232,133,86,0.56)':p.panelStroke;
-    body+=rect(84,y,1032,rowH,fill,`rx="16" stroke="${stroke}" stroke-width="1.5"`);
-    body+=t(120,y+rowH*0.58,tr.date.replace(/-/g,'.'),{size:30,minSize:26,font:p.mono,color:hi?p.accent:p.gold,weight:700});
-    body+=t(368,y+rowH*0.46,tr.city,{size:44,minSize:36,weight:700,width:380});
-    body+=t(368,y+rowH*0.78,hi?'全年最长单日往返':`${model.base?.name||'基地'} ⇄ ${tr.city}`,{size:30,minSize:27,color:p.muted});
-    body+=t(1080,y+rowH*0.58,`${fmt(tr.km)} km`,{size:48,minSize:36,font:p.number,color:hi?p.accent:p.ink,anchor:'end'});
+  // Card 1: Annual Commits + On-Road Telemetry Strip (y=332..736, h=404)
+  body+=rect(84,332,1032,404,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.5"`);
+  body+=`<text x="122" y="460" fill="${p.ink}" font-family="${p.number}" font-size="108">${esc(fmt(g.commitContributions||0))}<tspan dx="14" font-family="${p.body}" font-size="34" font-weight="700" fill="${p.muted}">次提交</tspan></text>`;
+  body+=line('M664 368 V474',p.frame,1.3);
+  body+=t(692,420,`${fmt(g.repositoriesWithCommits||0)} 活跃仓`,{size:48,minSize:34,font:p.number,color:p.accent,width:386});
+  const repoSub=known(g.newRepositories)?`年内新建 ${fmt(g.newRepositories)} 仓 · 全口径 ${fmt(g.totalContributions||g.commitContributions||0)}`:`全口径 ${fmt(g.totalContributions||g.commitContributions||0)} 次贡献`;
+  body+=t(692,468,repoSub,{size:27,minSize:25,color:p.muted,weight:600,width:386});
+  body+=line('M122 504 H1078',p.frame,1.3);
+
+  const rCols=[
+    road?.flightDays
+      ?{val:`${road.activeFlightDays}/${road.flightDays}`,label:'飞行日 100% 在线',col:p.accent}
+      :{val:`${fmt(g.activeDays||0)} 天`,label:'活跃贡献日',col:p.accent},
+    span
+      ?{val:`${span.activeDays}/${span.spanDays}`,label:`自 ${fmtShort(span.from)} 在线天数`,col:p.ink}
+      :{val:`${fmt(g.longestStreakDays||0)} 天`,label:'最长连续活跃',col:p.ink},
+    g.peakDay
+      ?{val:fmt(g.peakDay.contributions),label:`${fmtShort(g.peakDay.date)} 单日最高峰`,col:p.gold}
+      :{val:fmt(g.pullRequests||0),label:'Pull Requests',col:p.gold},
+  ];
+  rCols.forEach((c,i)=>{
+    const cx=122+i*326;
+    if(i>0)body+=line(`M${cx-24} 540 V696`,p.frame,1.2);
+    body+=t(cx,624,c.val,{size:66,minSize:44,font:p.number,color:c.col,width:288});
+    body+=t(cx,684,c.label,{size:29,minSize:26,color:p.muted,weight:600,width:288});
   });
 
-  body+=line('M84 1280 H1116',p.frame,1.5);
-  body+=t(84,1378,`${sd.count} 次同日往返累计`,{size:36,minSize:32,color:p.muted,weight:600});
-  body+=t(1116,1386,`${fmt(sd.totalKm)} km`,{size:76,font:p.number,color:p.gold,anchor:'end'});
+  // Card 2: The Single Pause Day Callout (y=760..1030, h=270)
+  if(span?.pauseDate){
+    body+=rect(84,760,1032,270,'rgba(200,83,47,0.08)',`rx="18" stroke="rgba(200,83,47,0.38)" stroke-width="1.5"`);
+    body+=t(124,818,`THE ONLY PAUSE  ·  ${span.pauseDate}`,{size:25,minSize:25,font:p.mono,color:p.accent,weight:700,spacing:1.6});
+    const pauseTitle=span.pausePlace?`在${span.pausePlace}合上电脑的一天`:'全年远征里唯一合上电脑的一天';
+    body+=t(124,892,pauseTitle,{size:40,minSize:33,weight:700,color:p.ink,width:952});
+    const pauseDesc=`${fmt(g.longestStreakDays||216)} 天连击后唯一留白，次日续接 ${fmt(span.currentStreakDays||60)} 天冲刺。`;
+    body+=t(124,964,pauseDesc,{size:31,minSize:27,color:p.muted,weight:600,width:952});
+  }
+
+  // Card 3: Dark Travel-Born Repositories Card (y=1054..1426, h=372)
+  const card3Y=span?.pauseDate?1054:768;
+  const card3H=1426-card3Y;
+  body+=rect(84,card3Y,1032,card3H,'#101B29','rx="18"');
+  body+=t(124,card3Y+60,'BORN ON THE ROAD  ·  旅途催生仓库',{size:25,minSize:25,font:p.mono,color:'#D4AF7A',weight:700,spacing:1.6});
+  const born=(g.bornOnRoad?.length?g.bornOnRoad:(g.topRepositories||[]).map(r=>({date:r.createdAt,name:r.name,context:`${fmt(r.commits)} 次提交`})))
+    .slice(0,3);
+  born.forEach((r,i)=>{
+    const ry=card3Y+142+i*80;
+    body+=t(124,ry,fmtShort(r.date),{size:28,minSize:25,font:p.mono,color:'#E88556',weight:700});
+    body+=t(244,ry,r.name,{size:32,minSize:27,font:p.mono,color:'#F4EFE6',weight:700,width:410});
+    body+=t(1076,ry,r.context,{size:30,minSize:26,color:'#9AB0C2',anchor:'end',width:390});
+  });
   return body;
 }
 
-function fmtCompactCount(n){
-  if(n>=1000)return `${(n/1000).toFixed(1)}k`;
-  return String(n);
+function sameDay(model,page,p,d){
+  const {t,line,rect,pill}=d,sd=model.highlights?.sameDay;
+  if(!sd?.trips?.length)return duration(model,page,p,d);
+  const cross=Boolean(sd.crossProvince);
+  const dualMode=sd.flightCount>0&&sd.railCount>0;
+  let body=pill(84,154,dualMode?'跨省特种兵时刻 · 航空 × 高铁':'年度特种兵时刻');
+  const cnNum=['','一','二','三','四','五','六','七','八','九','十'][sd.count]||String(sd.count);
+  body+=t(84,290,`${cnNum}次${cross?'跨省':''}极限当日归`,{size:64,minSize:50,weight:700,width:1032});
+  const subText=dualMode
+    ?`${sd.flightCount} 次航空 + ${sd.railCount} 次高铁 · 清晨出发、同夜落回${model.base?.name||'基地'}`
+    :`清晨出发、同一天落回${model.base?.name||'基地'}的跨城往返`;
+  body+=t(84,358,subText,{size:33,minSize:29,color:p.muted,width:1032});
+
+  const shown=sd.trips.slice(0,8);
+  const compact=shown.length>=6;
+  const gap=compact?12:18;
+  const availH=850;
+  const rowH=Math.min(184,Math.floor((availH-(shown.length-1)*gap)/Math.max(1,shown.length)));
+  shown.forEach((tr,i)=>{
+    const y=400+i*(rowH+gap);
+    const hi=tr.isLongest;
+    const fill=hi?'rgba(232,133,86,0.16)':p.panel;
+    const stroke=hi?'rgba(232,133,86,0.58)':p.panelStroke;
+    body+=rect(84,y,1032,rowH,fill,`rx="15" stroke="${stroke}" stroke-width="1.5"`);
+    if(compact){
+      const midY=y+rowH*0.62;
+      body+=t(118,midY,fmtShort(tr.date),{size:30,minSize:26,font:p.mono,color:hi?p.accent:p.gold,weight:700});
+      body+=t(252,midY,tr.city,{size:39,minSize:32,weight:700,width:170});
+      const modeBadge=[
+        tr.mode||'航空',
+        hi?'单日最远':(tr.isNewCity?'新点亮':''),
+      ].filter(Boolean).join(' · ');
+      body+=t(448,midY,modeBadge,{size:28,minSize:25,color:hi?p.accent:tr.isNewCity?p.gold:p.muted,weight:700,width:380});
+      body+=t(1082,midY,`${fmt(tr.km)} km`,{size:40,minSize:32,font:p.number,color:hi?p.accent:p.ink,anchor:'end'});
+    }else{
+      body+=t(120,y+rowH*0.58,tr.date.replace(/-/g,'.'),{size:30,minSize:26,font:p.mono,color:hi?p.accent:p.gold,weight:700});
+      body+=t(368,y+rowH*0.46,tr.city,{size:44,minSize:36,weight:700,width:380});
+      const tagText=hi?'全年最长单日往返':`${tr.mode||'航空'} · ${model.base?.name||'基地'} ⇄ ${tr.city}`;
+      body+=t(368,y+rowH*0.78,tagText,{size:30,minSize:27,color:p.muted,width:430});
+      body+=t(1080,y+rowH*0.58,`${fmt(tr.km)} km`,{size:48,minSize:36,font:p.number,color:hi?p.accent:p.ink,anchor:'end'});
+    }
+  });
+
+  body+=line('M84 1284 H1116',p.frame,1.5);
+  body+=t(84,1380,`${sd.count} 次${cross?'跨省':''}当日往返累计`,{size:35,minSize:31,color:p.muted,weight:600});
+  body+=t(1116,1388,`${fmt(sd.totalKm)} km`,{size:76,font:p.number,color:p.gold,anchor:'end'});
+  return body;
 }
 
-function monthlyFlightsForModel(model){
-  if(model.highlights?.monthly?.months?.length===12){
-    return model.highlights.monthly.months.map(m=>Number(m.total||0));
-  }
-  const counts=Array.from({length:12},()=>0);
-  for(const fl of model.flights||[]){
-    if(/^\d{4}-(0[1-9]|1[0-2])/.test(fl.date||'')){
-      counts[Number(fl.date.slice(5,7))-1]+=Math.max(1,(fl.points?.length||2)-1);
+// Plan A Slot #8 (Light): One-Person Lab Energy Pulse (Grid kWh × Silicon Tokens, ZERO currency)
+function energyAi(model,page,p,d){
+  const {t,line,rect,pill}=d,e=model.energy,a=model.ai||{},g=model.github||{};
+  if(!e)return creationAi(model,page,p,d);
+
+  let body=pill(84,154,'物理瓦特 × 硅基比特');
+  body+=t(84,288,'一人实验室的能量脉搏',{size:62,minSize:50,weight:700,width:1032});
+
+  // Top Dual-Hero Telemetry Plate (y=332..648, h=316, Dark #101B29)
+  body+=rect(84,332,1032,316,'#101B29','rx="18"');
+  body+=t(124,388,'GRID POWER · 南网年度电量',{size:25,minSize:25,font:p.mono,color:'#D4AF7A',weight:700,spacing:1.2,width:440});
+  body+=`<text x="124" y="514" fill="#F4EFE6" font-family="${p.number}" font-size="104">${esc(e.displayWanDu)}<tspan dx="14" font-family="${p.body}" font-size="34" font-weight="700" fill="#D4AF7A">万度</tspan></text>`;
+  const pwrSub=[
+    `全年 ${fmt(Math.round(e.totalKwh))} 度`,
+    typeof e.yoyPercent==='number'?`同比 ${e.yoyPercent>=0?'+':''}${e.yoyPercent.toFixed(1)}%`:'',
+  ].filter(Boolean).join(' · ');
+  body+=t(124,592,pwrSub,{size:28,minSize:25,color:'#9AB0C2',weight:600,width:440});
+
+  body+=line('M596 372 V608','rgba(212,175,122,0.24)',1.4);
+
+  body+=t(632,388,'TOKSCALE · 全栈智能体协同',{size:25,minSize:25,font:p.mono,color:'#D4AF7A',weight:700,spacing:1.2,width:448});
+  const aiVal=a.totalTokens>=1e8?fmt(Math.round(a.totalTokens/1e8)):fmt(a.totalTokens||0);
+  const aiUnit=a.totalTokens>=1e8?'亿':'Token';
+  body+=`<text x="632" y="514" fill="#E88556" font-family="${p.number}" font-size="104">${esc(aiVal)}<tspan dx="14" font-family="${p.body}" font-size="34" font-weight="700" fill="#D4AF7A">${esc(aiUnit)}</tspan></text>`;
+  const tokSub=[
+    known(a.sessionCount)?`${fmt(a.sessionCount)} 次会话`:'',
+    known(a.cacheReadPercent)?`${a.cacheReadPercent}% 缓存复用`:'',
+  ].filter(Boolean).join(' · ')||'多节点全栈智能体会话';
+  body+=t(632,592,tokSub,{size:28,minSize:25,color:'#9AB0C2',weight:600,width:448});
+
+  // Bottom December Daily Power & Commit Pulse Card (y=676..1424, h=748)
+  body+=rect(84,676,1032,748,p.panel,`rx="18" stroke="${p.panelStroke}" stroke-width="1.5"`);
+  const daily=Array.isArray(e.decemberDaily)&&e.decemberDaily.length>=7?e.decemberDaily:null;
+  if(daily){
+    body+=t(124,738,'12 月日用电与算力冲刺曲线',{size:38,minSize:32,weight:700,width:640});
+    body+=t(1076,736,'单位：度/日 (kWh)',{size:25,minSize:25,font:p.mono,color:p.muted,weight:600,anchor:'end'});
+
+    const n=daily.length;
+    const maxV=Math.max(90,...daily);
+    const plotX=128,plotW=944,baseY=1132,maxH=268;
+    const step=plotW/n,barW=Math.max(12,Math.min(24,Math.floor(step*0.68)));
+    const peakVal=Math.max(...daily),peakIdx=daily.indexOf(peakVal);
+
+    // Away window indices (default 12.11..12.19 -> indices 10..18)
+    const awayStart=e.awayWindow?.from&&/^\d{4}-12-(\d{2})$/.test(e.awayWindow.from)?Number(e.awayWindow.from.slice(8,10))-1:10;
+    const awayEnd=e.awayWindow?.to&&/^\d{4}-12-(\d{2})$/.test(e.awayWindow.to)?Number(e.awayWindow.to.slice(8,10))-1:18;
+
+    body+=line(`M124 ${baseY} H1076`,p.frame,1.4);
+    daily.forEach((v,i)=>{
+      const bx=plotX+i*step+(step-barW)/2;
+      const bh=v>0?Math.max(10,Math.round((v/maxV)*maxH)):4,by=baseY-bh;
+      const isAway=i>=awayStart&&i<=awayEnd;
+      const isSprint=i===peakIdx||v>=60;
+      const col=isSprint?p.accent:isAway?'rgba(154,118,67,0.42)':p.ink;
+      body+=rect(bx,by,barW,bh,col,`rx="5" opacity="${isSprint||isAway?1:0.82}"`);
+    });
+
+    // Heartbeat dashed line across away window
+    if(e.awayWindow&&awayEnd>=awayStart&&awayEnd<n){
+      const hbY=baseY-Math.round((e.awayWindow.avgKwh/maxV)*maxH);
+      const ax1=plotX+awayStart*step,ax2=plotX+(awayEnd+1)*step;
+      body+=line(`M${ax1.toFixed(1)} ${hbY} H${ax2.toFixed(1)}`,p.gold,2,'stroke-dasharray="5 5"');
+      const midAwayX=(ax1+ax2)/2;
+      body+=t(midAwayX,982,`${fmtShort(e.awayWindow.from)}—${e.awayWindow.to.slice(8,10)} 离家差旅`,{size:25,minSize:25,font:p.mono,color:p.gold,weight:700,anchor:'middle'});
+      body+=t(midAwayX,1022,`${e.awayWindow.avgKwh.toFixed(1)} 度/日 数字心跳`,{size:27,minSize:25,color:p.gold,weight:700,anchor:'middle'});
     }
+
+    // Peak callout above peak bar
+    const peakCx=Math.min(930,Math.max(270,plotX+peakIdx*step+step/2));
+    const peakDateStr=e.peakDay?.date?fmtShort(e.peakDay.date):`12.${String(peakIdx+1).padStart(2,'0')}`;
+    const peakKwhStr=(e.peakDay?.kwh??peakVal).toFixed(1);
+    body+=t(peakCx,824,`${peakDateStr} 返穗峰值 ${peakKwhStr} 度`,{size:27,minSize:25,color:p.accent,weight:700,anchor:'middle'});
+
+    // Well-spaced X-axis ticks (>= 240px apart)
+    const tickIndices=[0,awayStart>=4?awayStart:9,peakIdx,n-1]
+      .filter((idx,pos,arr)=>idx>=0&&idx<n&&arr.indexOf(idx)===pos);
+    let lastTickX=-999;
+    for(const idx of tickIndices){
+      const tx=plotX+idx*step+step/2;
+      if(tx-lastTickX<140)continue;
+      lastTickX=tx;
+      const isPk=idx===peakIdx;
+      body+=t(tx,baseY+44,`12.${String(idx+1).padStart(2,'0')}`,{size:25,minSize:25,font:p.mono,color:isPk?p.accent:p.muted,weight:isPk?700:600,anchor:'middle'});
+    }
+
+    body+=line('M124 1214 H1076',p.frame,1.3);
+    const awayAvg=e.awayWindow?e.awayWindow.avgKwh.toFixed(1):'17.0';
+    const nextCommits=e.peakDay?.nextDayCommits||g.peakDay?.contributions||1061;
+    body+=t(124,1282,`离家 9 天维持 ${awayAvg} 度/日无人值守底座心跳；返穗即算力全开`,{size:31,minSize:27,color:p.ink,weight:600,width:952});
+    body+=t(124,1354,`${peakDateStr} 冲上 ${peakKwhStr} 度冬日峰值 → 次日爆发 ${fmt(nextCommits)} 次提交全年最高峰`,{size:31,minSize:27,color:p.accent,weight:700,width:952});
+  }else if(Array.isArray(e.monthlyKwh)&&e.monthlyKwh.length===12){
+    body+=t(124,742,'逐月算力与家庭用电节律',{size:38,weight:700});
+    const maxM=Math.max(1,...e.monthlyKwh),peakM=e.monthlyKwh.indexOf(maxM);
+    const baseY=1246,maxH=380;
+    body+=line(`M124 ${baseY} H1076`,p.frame,1.4);
+    e.monthlyKwh.forEach((v,i)=>{
+      const bx=134+i*79,bh=Math.max(16,Math.round((v/maxM)*maxH)),by=baseY-bh;
+      const isPk=i===peakM;
+      body+=rect(bx,by,48,bh,isPk?p.accent:p.ink,'rx="7"');
+      body+=t(bx+24,baseY+48,`${i+1}月`,{size:25,minSize:25,color:isPk?p.accent:p.muted,weight:700,anchor:'middle'});
+    });
+    body+=t(124,1362,`全年累计用电 ${e.displayWanDu} 万度，持续驱动本地集群与多智能体研发闭环。`,{size:31,minSize:27,color:p.muted,weight:600,width:952});
   }
-  return counts;
+  return body;
 }
 
 function creationAi(model,page,p,d){
@@ -587,7 +887,7 @@ function creationAi(model,page,p,d){
     return body;
   }
 
-  // Mobile-First v3 Two-Card Creation × Flight Dual-Rhythm Layout (used in life theme)
+  // Mobile-First v3 Two-Card Creation × Flight Dual-Rhythm Layout
   const pillText=road?.flightDays?`边走边造 · ${road.activeFlightDays}/${road.flightDays} 飞行日在线`:(span?.pauseDate?`边走边造 · ${span.spanDays} 天仅 1 天留白`:'边走边造 · 创造与飞行双节律');
   let body=pill(84,154,pillText);
   body+=t(84,288,'把想法写进现实',{size:64,minSize:52,weight:700,width:1032});
@@ -694,21 +994,25 @@ function horizons(model,page,p,d){
   }
 
   // Mobile-First Horizontal City Stamp Pills:
-  // 3x6 spacious horizontal stamps for up to 18 cities (city 36px left + date 27px right)
+  // 3x6 spacious horizontal stamps for <=18 cities; collision-safe 4x5 stamps for 19..24 cities
   const shownCities=cities.slice(0,24);
   const nCities=shownCities.length;
   const cols=nCities<=18?3:4;
   const rowsCount=Math.max(1,Math.ceil(nCities/cols));
-  const gapX=18,gapY=rowsCount<=4?16:12;
+  const gapX=cols===3?18:14,gapY=rowsCount<=4?16:12;
   const availH=1210-gridY;
   const cellW=(1032-(cols-1)*gapX)/cols;
   const cellH=Math.min(116,Math.floor((availH-(rowsCount-1)*gapY)/rowsCount));
+  const padL=cols===3?26:18,padR=cols===3?24:16;
+  const nameMaxW=cols===3?cellW*0.56:cellW*0.47;
   shownCities.forEach((c,i)=>{
     const col=i%cols,row=Math.floor(i/cols);
     const cx=84+col*(cellW+gapX),cy=gridY+row*(cellH+gapY);
-    body+=rect(cx,cy,cellW,cellH,p.panel,`rx="14" stroke="${p.panelStroke}" stroke-width="1.3"`);
-    body+=t(cx+26,cy+cellH*0.62,c.name,{size:cols===3?36:32,minSize:28,weight:700,width:cellW*0.58});
-    body+=t(cx+cellW-24,cy+cellH*0.61,fmtShort(c.date),{size:cols===3?27:25,minSize:25,font:p.mono,color:p.muted,weight:600,anchor:'end'});
+    const isLast=i===nCities-1&&nCities>=12;
+    const stroke=isLast?p.accent:p.panelStroke;
+    body+=rect(cx,cy,cellW,cellH,p.panel,`rx="14" stroke="${stroke}" stroke-opacity="${isLast?0.6:1}" stroke-width="1.3"`);
+    body+=t(cx+padL,cy+cellH*0.62,c.name,{size:cols===3?36:30,minSize:26,weight:700,width:nameMaxW});
+    body+=t(cx+cellW-padR,cy+cellH*0.61,fmtShort(c.date),{size:cols===3?27:25,minSize:25,font:p.mono,color:isLast?p.accent:p.muted,weight:600,anchor:'end'});
   });
 
   body+=line('M84 1250 H1116',p.frame,1.5);
@@ -1260,9 +1564,10 @@ function letter(page,p,d){
 }
 
 const PAGE_TAGS={
-  cover:'ANNUAL EDITION',ledger:'MOBILITY LEDGER',burst:'PEAK SPRINT','slow-trip':'DEEP JOURNEY',
-  'hero-atlas':'WORLD FLIGHT ATLAS','long-haul':'LONG-HAUL CHAPTER','same-day':'SAME-DAY RETURNS',
-  'creation-ai':'CREATION × AI',horizons:'NEW HORIZONS',github:'GITHUB CONTRIBUTIONS',
+  cover:'ANNUAL EDITION',ledger:'ANNUAL LEDGER',burst:'PEAK SPRINT','slow-trip':'DEEP JOURNEY',
+  'hero-atlas':'WORLD FLIGHT ATLAS','long-haul':'LONG-HAUL CHAPTER','github-road':'CLOUD × ON ROAD',
+  'same-day':'SAME-DAY RETURNS','energy-ai':'WATTS × TOKENS','creation-ai':'CREATION × AI',
+  horizons:'NEW HORIZONS',github:'GITHUB CONTRIBUTIONS',
   active:'CREATION VELOCITY',rhythm:'CONSISTENCY',projects:'FLAGSHIP SYSTEMS',
   ai:'AI COLLABORATION',cache:'CONTEXT COMPOUNDING',repositories:'ECOSYSTEM ATLAS',
   cadence:'COMMIT CADENCE',travel:'WORLD FLIGHT ATLAS',memory:'PEAK MOBILITY',
@@ -1280,7 +1585,9 @@ export function storyPageSvg(model,index,{assets={}}){
     case 'slow-trip':body=slowTrip(model,page,p,d,assets,id);break;
     case 'hero-atlas':body=heroAtlas(model,page,p,d,assets,id);break;
     case 'long-haul':body=longHaul(model,page,p,d,assets,id);break;
+    case 'github-road':body=githubRoad(model,page,p,d);break;
     case 'same-day':body=sameDay(model,page,p,d);break;
+    case 'energy-ai':body=energyAi(model,page,p,d);break;
     case 'creation-ai':body=creationAi(model,page,p,d);break;
     case 'horizons':body=horizons(model,page,p,d);break;
     case 'github':body=github(model,page,p,d);break;
