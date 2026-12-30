@@ -40,22 +40,23 @@ function extractSameDay(atlas,routes,view,plannedSet){
   const baseName=view.base?.name||'';
   if(!baseName)return null;
   const placeIndex=new Map((atlas?.locationLayer?.places||[]).map(p=>[p.id,p]));
+  const placeRegion=p=>p?.regionCode||p?.unitId||'';
   const basePlace=placeIndex.get(view.base?.id)||view.base||{};
-  const baseRegion=basePlace.regionCode||'';
+  const baseRegion=placeRegion(basePlace)||placeRegion(view.base);
   const newCityNames=new Set((view.newCities||[]).map(c=>c.name));
 
   const cityMetaByPlaceId=new Map();
   const cityMetaByName=new Map();
   for(const p of atlas?.locationLayer?.places||[]){
     if(p.include===false||p.status!=='已到访'||['交通节点','行政区','区域接续'].includes(p.level))continue;
-    const meta={placeId:p.id,city:p.name,regionCode:p.regionCode||'',country:p.country||''};
+    const meta={placeId:p.id,city:p.name,regionCode:placeRegion(p),country:p.country||''};
     cityMetaByPlaceId.set(p.id,meta);
     if(!cityMetaByName.has(p.name))cityMetaByName.set(p.name,meta);
   }
   for(const c of view.cities||[]){
     const firstPid=(c.placeIds||[])[0]||c.id;
     const p=placeIndex.get(firstPid)||{};
-    const meta={placeId:c.id,city:c.name,regionCode:p.regionCode||'',country:c.country||p.country||''};
+    const meta={placeId:c.id,city:c.name,regionCode:placeRegion(p),country:c.country||p.country||''};
     for(const pid of c.placeIds||[c.id])cityMetaByPlaceId.set(pid,meta);
     cityMetaByName.set(c.name,meta);
   }
@@ -76,7 +77,7 @@ function extractSameDay(atlas,routes,view,plannedSet){
           return {isBase:false,...cityMetaByPlaceId.get(p.parentId)};
         }
       }else{
-        const meta=cityMetaByPlaceId.get(p.id)||{placeId:p.id,city:p.name,regionCode:p.regionCode||'',country:p.country||''};
+        const meta=cityMetaByPlaceId.get(p.id)||{placeId:p.id,city:p.name,regionCode:placeRegion(p),country:p.country||''};
         return {isBase:meta.city===baseName,...meta};
       }
     }
