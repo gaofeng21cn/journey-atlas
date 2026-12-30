@@ -9,6 +9,7 @@ export const reviewStyles=[
   {id:'blueprint',name:'蓝色护照',bg:'#eaf0f3',ink:'#183c60',muted:'#526d85',accent:'#ba654a',line:'#b5c8d6'},
 ];
 export const reviewFormats=[{id:'single',name:'单张总览'},{id:'story',name:'九张故事 · 朋友圈九宫格'}];
+export const reviewPrivacies=[{id:'personal',name:'个人完整版'},{id:'share',name:'公开分享脱敏版'}];
 const defaultTitle=theme=>theme==='travel'?'在路上的这一年':theme==='creation'?'把想法变成作品':'在创造中前进，在旅途中发现';
 const fmt=n=>Number(n).toLocaleString('en-US');
 const present=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
@@ -107,7 +108,14 @@ function storyPages(model,{strict=true}={}){
     {id:'closing',kind:'story',title:'这一年的坐标',lines:[model.title]}];
 }
 
-function normalizeRichGitHub(g){
+function maskPublicSlug(raw,fallbackPrefix,idx){
+  const s=String(raw||'').trim();
+  if(!s)return `${fallbackPrefix} #${String(idx+1).padStart(2,'0')}`;
+  if(/^[A-Za-z0-9._/-]+$/.test(s))return `${fallbackPrefix} #${String(idx+1).padStart(2,'0')}`;
+  return s;
+}
+
+function normalizeRichGitHub(g,{privacy='personal'}={}){
   if(!g)return null;
   const intKeys=['activeDays','commitContributions','repositoriesWithCommits','longestStreakDays','totalContributions','restrictedContributions','pullRequests','newRepositories'];
   const out=Object.fromEntries(intKeys.filter(k=>present(g[k])).map(k=>[k,g[k]]));
@@ -146,13 +154,13 @@ function normalizeRichGitHub(g){
     out.topRepositories=g.topRepositories
       .filter(r=>r?.name&&present(r.commits))
       .slice(0,8)
-      .map(r=>({name:String(r.name),commits:Math.round(r.commits),language:String(r.language||''),createdAt:String(r.createdAt||'')}));
+      .map((r,idx)=>({name:privacy==='share'?String(r.publicName||maskPublicSlug(r.name,'主力项目',idx)):String(r.name),commits:Math.round(r.commits),language:String(r.language||''),createdAt:String(r.createdAt||'')}));
   }
   if(Array.isArray(g.bornOnRoad)&&g.bornOnRoad.length){
     out.bornOnRoad=g.bornOnRoad
       .filter(r=>r?.name)
       .slice(0,6)
-      .map(r=>({date:String(r.date||''),name:String(r.name),context:String(r.context||'')}));
+      .map((r,idx)=>({date:String(r.date||''),name:privacy==='share'?String(r.publicName||maskPublicSlug(r.name,'在途项目',idx)):String(r.name),context:String(r.publicContext||r.context||'')}));
   }
   return out;
 }
@@ -203,7 +211,9 @@ function normalizeRichEnergy(e){
   return out;
 }
 
-export function createYearReview(view,{theme='life',style='atlas',format='single',profile={}}={}){
+export function createYearReview(view,{theme='life',style='atlas',format='single',profile={},privacy=profile?.privacy||'personal'}={}){
+  if(!reviewPrivacies.some(p=>p.id===privacy))throw new Error('不支持的隐私模式');
+  const isShare=privacy==='share';
   if(!reviewThemes.some(t=>t.id===theme)||!reviewStyles.some(s=>s.id===style)||!reviewFormats.some(f=>f.id===format))throw new Error('请选择已有的年度主题、风格与形式');
   if(!Number.isInteger(view?.year))throw new Error('年度总结缺少有效年份');
   const g=profile.github,t=profile.tokscale,energy=normalizeRichEnergy(profile.energy),availableSections=[];
@@ -239,22 +249,23 @@ export function createYearReview(view,{theme='life',style='atlas',format='single
   const memoryLines=memory?.lines||(memory?[memory.label,memory.title,...(memory.body||[])].filter(Boolean):[]);
   const themeTitles=Object.fromEntries(reviewThemes.map(t=>[t.id,profile.title&&t.id===(profile.theme||'life')?profile.title:defaultTitle(t.id)]));
   const title=themeTitles[theme];
-  const model={schema:'journey-atlas.year-review.v1',year:view.year,theme,style,format,title,themeTitles,name:profile.displayName||'',preview:view.asOf<`${view.year}-12-31`,
+  const publicBase=isShare&&view.base?{...view.base,lat:Number.isFinite(profile.publicBaseCoords?.lat)?Number(profile.publicBaseCoords.lat):(Number.isFinite(view.base.lat)?Math.round(view.base.lat*10)/10:view.base.lat),lon:Number.isFinite(profile.publicBaseCoords?.lon)?Number(profile.publicBaseCoords.lon):(Number.isFinite(view.base.lon)?Math.round(view.base.lon*10)/10:view.base.lon)}:view.base;
+  const model={schema:'journey-atlas.year-review.v1',year:view.year,theme,style,format,privacy,title,themeTitles,name:isShare?'':(profile.displayName||''),preview:view.asOf<`${view.year}-12-31`,
     asOf:view.asOf,dataThrough:view.dataThrough,sections,availableSections,
     memory:memoryLines.length?{title:memory.titleLabel||'移动的节奏',lines:memoryLines.slice(0,4),metrics:memory.metrics,range:memory.range,timeline:memory.timeline}:null,
     highlights:view.highlights||null,
     countries:view.countries||[],
     newCountries:view.newCountries||[],
     newCities:view.newCities||[],
-    github:normalizeRichGitHub(g),
+    github:normalizeRichGitHub(g,{privacy}),
     ai:normalizeRichAi(t),
     energy:theme==='life'?energy:null,
     rawEnergy:energy,
-    base:view.base,farthest:view.farthest,travelMetrics:view.metrics,
+    base:publicBase,farthest:view.farthest,travelMetrics:view.metrics,
     destinations:(profile.destinations||view.cities?.map(c=>c.name)||[]).slice(0,5),
     flightDurationKnown:(view.routes||[]).filter(r=>r.mode==='飞机'&&r.countDuration!==false).every(r=>travelTime(r).minutes!==null),
     flights:(view.routes||[]).filter(r=>r.mode==='飞机').map(r=>({id:r.id,date:r.startDate||r.date||'',points:r.points,cities:r.cities,planned:(view.plannedRouteIds||[]).includes(r.id)})),
-    projects:(profile.projects||[]).map(p=>({name:String(p.name||''),description:String(p.description||'')})).filter(p=>p.name),
+    projects:(profile.projects||[]).map((p,idx)=>({name:String(isShare?(p.publicName||maskPublicSlug(p.name,'核心系统',idx)):(p.name||'')),description:String(isShare?(p.publicDescription||''):(p.description||''))})).filter(p=>p.name),
     sourceRefs:profile.sourceRefs||[],travelPolicy:view.policy,plannedRouteIds:view.plannedRouteIds||[]};
   const pages=storyPages(model,{strict:format==='story'});
   model.storyPages=pages;
@@ -666,11 +677,16 @@ export function reviewPageSvg(model,pageIndex=0,{assets={}}={}){
 
   // Passport / Creation MRZ colophon (readable >= 18.5px, theme-scoped)
   const cleanName=(model.name||(model.theme==='creation'?'CREATOR':'TRAVELER')).toUpperCase().replace(/[^A-Z0-9]+/g,'<');
-  const mrz=model.theme==='creation'
-    ?`P<OPL<${cleanName}<CREATION<${model.year}<${model.github?.commitContributions||0}COMMITS<${model.github?.repositoriesWithCommits||0}REPOS<<`
-    :`P<CHN<${cleanName}<ATLAS<${model.year}<${model.travelMetrics?.flightCount||0}FLIGHTS<${Math.round(model.travelMetrics?.totalKm||0)}KM<<`;
+  const mrz=model.privacy==='share'
+    ?(model.theme==='creation'
+      ?`P<ATLAS<YEAR<REVIEW<${model.year}<${model.github?.commitContributions||0}COMMITS<${model.github?.repositoriesWithCommits||0}REPOS<<`
+      :`P<ATLAS<YEAR<REVIEW<${model.year}<${model.travelMetrics?.flightCount||0}FLIGHTS<${Math.round(model.travelMetrics?.totalKm||0)}KM<<`)
+    :(model.theme==='creation'
+      ?`P<OPL<${cleanName}<CREATION<${model.year}<${model.github?.commitContributions||0}COMMITS<${model.github?.repositoriesWithCommits||0}REPOS<<`
+      :`P<CHN<${cleanName}<ATLAS<${model.year}<${model.travelMetrics?.flightCount||0}FLIGHTS<${Math.round(model.travelMetrics?.totalKm||0)}KM<<`);
+  const brandRight=model.theme==='creation'?'CREATION ATLAS · MOBILE v3':(model.privacy==='share'?'ANNUAL ATLAS · MOBILE v3':'JOURNEY ATLAS · MOBILE v3');
   svg+=t(68,1542,mrz,{size:18.5,fill:p.muted,font:monoFont,weight:600,spacing:1});
-  svg+=t(1132,1542,model.theme==='creation'?'CREATION ATLAS · MOBILE v3':'JOURNEY ATLAS · MOBILE v3',{size:18.5,fill:p.muted,font:monoFont,weight:600,anchor:'end',spacing:1.2});
+  svg+=t(1132,1542,brandRight,{size:18.5,fill:p.muted,font:monoFont,weight:600,anchor:'end',spacing:1.2});
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600" viewBox="0 0 1200 1600" role="img" aria-labelledby="${id}-title"><title id="${id}-title">${escapeReview(`${model.year} ${page.title}`)}</title><defs>${bgDef}</defs><style>${fontCss(assets.fonts)}</style>${svg}</svg>`;
 }

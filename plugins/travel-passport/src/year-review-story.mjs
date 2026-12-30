@@ -677,7 +677,7 @@ function githubRoad(model,page,p,d){
     body+=t(124,818,`THE ONLY PAUSE  ·  ${span.pauseDate}`,{size:25,minSize:25,font:p.mono,color:p.accent,weight:700,spacing:1.6});
     const pauseTitle=span.pausePlace?`在${span.pausePlace}合上电脑的一天`:'全年远征里唯一合上电脑的一天';
     body+=t(124,892,pauseTitle,{size:40,minSize:33,weight:700,color:p.ink,width:952});
-    const pauseDesc=`${fmt(g.longestStreakDays||216)} 天连击后唯一留白，次日续接 ${fmt(span.currentStreakDays||60)} 天冲刺。`;
+    const pauseDesc=`${fmt(g.longestStreakDays||216)} 天连击唯一留白，次日续接 ${fmt(span.currentStreakDays||60)} 天冲刺。`;
     body+=t(124,964,pauseDesc,{size:31,minSize:27,color:p.muted,weight:600,width:952});
   }
 
@@ -685,13 +685,15 @@ function githubRoad(model,page,p,d){
   const card3Y=span?.pauseDate?1054:768;
   const card3H=1426-card3Y;
   body+=rect(84,card3Y,1032,card3H,'#101B29','rx="18"');
-  body+=t(124,card3Y+60,'BORN ON THE ROAD  ·  旅途催生仓库',{size:25,minSize:25,font:p.mono,color:'#D4AF7A',weight:700,spacing:1.6});
+  const bornTitle=model.privacy==='share'?'旅途催生项目':'BORN ON THE ROAD  ·  旅途催生仓库';
+  body+=t(124,card3Y+60,bornTitle,{size:25,minSize:25,font:/[\u4e00-\u9fff]/.test(bornTitle)&&model.privacy==='share'?p.sans:p.mono,color:'#D4AF7A',weight:700,spacing:1.6});
   const born=(g.bornOnRoad?.length?g.bornOnRoad:(g.topRepositories||[]).map(r=>({date:r.createdAt,name:r.name,context:`${fmt(r.commits)} 次提交`})))
     .slice(0,3);
   born.forEach((r,i)=>{
     const ry=card3Y+142+i*80;
+    const isCjkName=/[\u4e00-\u9fff]/.test(r.name);
     body+=t(124,ry,fmtShort(r.date),{size:28,minSize:25,font:p.mono,color:'#E88556',weight:700});
-    body+=t(244,ry,r.name,{size:32,minSize:27,font:p.mono,color:'#F4EFE6',weight:700,width:410});
+    body+=t(244,ry,r.name,{size:32,minSize:27,font:isCjkName?p.sans:p.mono,color:'#F4EFE6',weight:700,width:410});
     body+=t(1076,ry,r.context,{size:30,minSize:26,color:'#9AB0C2',anchor:'end',width:390});
   });
   return body;
@@ -1613,7 +1615,7 @@ export function storyPageSvg(model,index,{assets={}}){
   const name=(model.name||'YEAR IN REVIEW').toUpperCase();
   const tag=PAGE_TAGS[page.id]||String(model.year);
   const isCenterHero=page.id==='hero-atlas'||(model.theme==='creation'&&index===4);
-  const footerBrand=model.theme==='creation'?`CREATION ATLAS · ${model.year}`:`JOURNEY ATLAS · ${model.year}`;
+  const footerBrand=model.theme==='creation'?`CREATION ATLAS · ${model.year}`:(model.privacy==='share'?`ANNUAL ATLAS · ${model.year}`:`JOURNEY ATLAS · ${model.year}`);
   const bgDef=`<radialGradient id="${id}-bg" cx="${p.dark?'80%':'20%'}" cy="15%" r="85%"><stop offset="0%" stop-color="${p.bg2}"/><stop offset="65%" stop-color="${p.bg}"/><stop offset="100%" stop-color="${p.bg3}"/></radialGradient>`;
   const frame=`<rect x="34" y="34" width="1132" height="1532" rx="18" fill="none" stroke="${isCenterHero?p.accent:p.frame}" stroke-opacity="${isCenterHero?0.5:1}" stroke-width="${isCenterHero?1.8:1.5}"/>`;
   const header=d.t(84,104,`${name}  ·  ${model.year}`,{size:26,minSize:25,font:p.mono,color:p.muted,weight:600,spacing:2,width:600})+

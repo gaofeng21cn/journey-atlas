@@ -130,7 +130,8 @@ export async function renderYearReview(options={}){
   const {model,view,config,atlas,curation}=await loadYearReview(options);
   const assets=await loadReviewAssets();
   const root=resolve(options.output||join(config.output||join(WORKSPACE_ROOT,'outputs'),'annual-reviews'));
-  const dir=join(root,String(model.year),`${model.theme}-${model.style}-${model.format}`);await mkdir(dir,{recursive:true});
+  const dirSuffix=model.privacy==='share'?'-share':'';
+  const dir=join(root,String(model.year),`${model.theme}-${model.style}-${model.format}${dirSuffix}`);await mkdir(dir,{recursive:true});
   const previous=await readFile(join(dir,'manifest.json'),'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
   const browser=await chromium.launch({headless:true,...(process.env.PASSPORT_BROWSER_CHANNEL?{channel:process.env.PASSPORT_BROWSER_CHANNEL}:existsSync('/Applications/Google Chrome.app')?{channel:'chrome'}:{})});
   const files=[];
@@ -167,23 +168,26 @@ export async function renderYearReview(options={}){
       gridPreview=relative(root,gridPng);
     }
   }finally{await browser.close();}
-  const manifest={schema:'journey-atlas.year-review-export.v1',year:model.year,theme:model.theme,style:model.style,format:model.format,pageCount:files.length,dimensions:{width:1200,height:1600,scale:2},mobileFirstV3:{gates:['M1','O1','O2','O3','F1','D1'],passed:true},includesPlanned:model.travelPolicy.includePlanned,travelMetrics:view.metrics,files,...(gridPreview?{gridPreview}:{}),model,generatedAt:new Date().toISOString()};
+  const manifest={schema:'journey-atlas.year-review-export.v1',year:model.year,theme:model.theme,style:model.style,format:model.format,privacy:model.privacy||'personal',pageCount:files.length,dimensions:{width:1200,height:1600,scale:2},mobileFirstV3:{gates:['M1','O1','O2','O3','F1','D1'],passed:true},includesPlanned:model.travelPolicy.includePlanned,travelMetrics:view.metrics,files,...(gridPreview?{gridPreview}:{}),model,generatedAt:new Date().toISOString()};
   await writeFile(join(dir,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');
   await retirePreviousReviewFiles(root,dir,previous,manifest);
-  const indexPath=join(root,'index.json');
-  let index=await readFile(indexPath,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return {schema:'journey-atlas.year-reviews.v1',editions:[]};throw e;});
-  const entry={year:model.year,theme:model.theme,style:model.style,format:model.format,pageCount:files.length,manifest:relative(root,join(dir,'manifest.json'))};
-  index.editions=index.editions.filter(e=>![e.year,e.theme,e.style,e.format].every((v,i)=>v===[entry.year,e.theme,e.style,e.format][i]));index.editions.push(entry);
-  await writeFile(indexPath,JSON.stringify(index,null,2)+'\n');
-  const years=[...new Set(index.editions.map(e=>e.year))].sort((a,b)=>b-a);const models=[];
-  for(const y of years){
-    for(const includePlanned of [model.travelPolicy.includePlanned,!model.travelPolicy.includePlanned])models.push((await loadYearReview({atlas,config,year:y,curation:y===model.year?curation:undefined,asOf:y===model.year?options.asOf:undefined,theme:'life',format:'single',includePlanned})).model);
+  let gallery=join(root,'index.html');
+  if(model.privacy!=='share'){
+    const indexPath=join(root,'index.json');
+    let index=await readFile(indexPath,'utf8').then(JSON.parse).catch(e=>{if(e.code==='ENOENT')return {schema:'journey-atlas.year-reviews.v1',editions:[]};throw e;});
+    const entry={year:model.year,theme:model.theme,style:model.style,format:model.format,pageCount:files.length,manifest:relative(root,join(dir,'manifest.json'))};
+    index.editions=index.editions.filter(e=>![e.year,e.theme,e.style,e.format].every((v,i)=>v===[entry.year,e.theme,e.style,e.format][i]));index.editions.push(entry);
+    await writeFile(indexPath,JSON.stringify(index,null,2)+'\n');
+    const years=[...new Set(index.editions.map(e=>e.year))].sort((a,b)=>b-a);const models=[];
+    for(const y of years){
+      for(const includePlanned of [model.travelPolicy.includePlanned,!model.travelPolicy.includePlanned])models.push((await loadYearReview({atlas,config,year:y,curation:y===model.year?curation:undefined,asOf:y===model.year?options.asOf:undefined,theme:'life',format:'single',includePlanned})).model);
+    }
+    gallery=await buildReviewGallery(root,models,{defaults:{year:model.year,theme:model.theme,style:model.style,format:model.format,includePlanned:model.travelPolicy.includePlanned}});
   }
-  const gallery=await buildReviewGallery(root,models,{defaults:{year:model.year,theme:model.theme,style:model.style,format:model.format,includePlanned:model.travelPolicy.includePlanned}});
   return {year:model.year,theme:model.theme,style:model.style,format:model.format,pageCount:files.length,directory:dir,gallery,files};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
-  const {values}=parseArgs({options:{year:{type:'string'},'as-of':{type:'string'},output:{type:'string'},theme:{type:'string'},style:{type:'string'},format:{type:'string'},'include-planned':{type:'boolean'},'exclude-planned':{type:'boolean'}}});
+  const {values}=parseArgs({options:{year:{type:'string'},'as-of':{type:'string'},output:{type:'string'},theme:{type:'string'},style:{type:'string'},format:{type:'string'},privacy:{type:'string'},'include-planned':{type:'boolean'},'exclude-planned':{type:'boolean'}}});
   if(!values.year)throw new Error('使用 --year 指定年度');if(values['include-planned']&&values['exclude-planned'])throw new Error('待飞统计选项不能同时开启和关闭');
-  console.log(JSON.stringify(await renderYearReview({year:Number(values.year),asOf:values['as-of'],output:values.output,theme:values.theme,style:values.style,format:values.format,includePlanned:values['include-planned']?true:values['exclude-planned']?false:undefined}),null,2));
+  console.log(JSON.stringify(await renderYearReview({year:Number(values.year),asOf:values['as-of'],output:values.output,theme:values.theme,style:values.style,format:values.format,privacy:values.privacy,includePlanned:values['include-planned']?true:values['exclude-planned']?false:undefined}),null,2));
 }

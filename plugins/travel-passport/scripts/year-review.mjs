@@ -5,7 +5,7 @@ import {loadAtlas} from './atlas-data.mjs';
 import {annualView,resolveAnnualMemory} from './annual-data.mjs';
 import {createYearReview} from '../src/year-review.mjs';
 
-export async function loadYearReview({year,asOf,includePlanned,theme,style,format,atlas,config,curation}={}){
+export async function loadYearReview({year,asOf,includePlanned,theme,style,format,privacy,atlas,config,curation}={}){
   config ||= await readAtlasConfig();
   if(!curation){
     const annual=await readJson(join(WORKSPACE_ROOT,'data/annual-config.json')).catch(e=>{if(e.code==='ENOENT')return {years:{}};throw e;});
@@ -20,5 +20,5 @@ export async function loadYearReview({year,asOf,includePlanned,theme,style,forma
   view.memory=resolveAnnualMemory(actual,curation.memory);
   const profile={...curation.review};
   if(profile.memory?.range)profile.memory=resolveAnnualMemory(actual,profile.memory);
-  return {model:createYearReview(view,{theme:theme||profile.theme||'life',style:style||profile.style||'atlas',format:format||profile.format||'single',profile}),view,config,atlas,curation};
+  return {model:createYearReview(view,{theme:theme||profile.theme||'life',style:style||profile.style||'atlas',format:format||profile.format||'single',privacy:privacy||profile.privacy||'personal',profile}),view,config,atlas,curation};
 }

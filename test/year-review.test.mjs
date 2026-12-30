@@ -136,3 +136,45 @@ test('GitHub 与旅行双节律故事字段可驱动单卡总览、九宫格创�
  }
 });
 
+test('year review share privacy strips real name, exact repo slugs, org MRZ, and snaps home coordinates', () => {
+  const view = {
+    year: 2026,
+    asOf: '2026-12-30',
+    dataThrough: '2026-12-30',
+    base: { id: 'LOC-base', name: '广州', country: '中国', lat: 23.116708, lon: 113.397245 },
+    farthest: { id: 'LOC-bcn', name: '巴塞罗那', country: '西班牙', km: 9950, lat: 41.3874, lon: 2.1686 },
+    metrics: { totalKm: 169866, flightKm: 142039, flightCount: 51, countries: 7, cities: 41, newCountries: 2, newCities: 19 },
+    countries: ['中国', '西班牙'],
+    newCountries: ['西班牙'],
+    newCities: [{ name: '巴塞罗那', lat: 41.3874, lon: 2.1686 }],
+    routes: [],
+    plannedRouteIds: [],
+    policy: { includePlanned: false },
+  };
+  const profile = {
+    displayName: 'FENG GAO',
+    publicBaseCoords: { lat: 23.1291, lon: 113.2644 },
+    github: {
+      activeDays: 281,
+      commitContributions: 41195,
+      repositoriesWithCommits: 100,
+      bornOnRoad: [{ date: '2026-06-24', name: 'med-scholar-skills', publicName: '医学文献工具', context: '欧洲会议途中' }],
+      topRepositories: [{ name: 'one-person-lab', commits: 7562, language: 'TypeScript', createdAt: '2026-04-02' }],
+    },
+    tokscale: { totalTokens: 894180136371, cacheReadPercent: 93.7, sessionCount: 63393 },
+    energy: { totalKwh: 12820.47, displayWanDu: '1.28' },
+  };
+  const model = createYearReview(view, { theme: 'life', style: 'atlas', format: 'single', privacy: 'share', profile });
+  assert.equal(model.name, '');
+  assert.equal(model.base.lon, 113.2644);
+  assert.equal(model.github.bornOnRoad[0].name, '医学文献工具');
+  assert.equal(model.github.topRepositories[0].name, '主力项目 #01');
+  const svg = reviewPageSvg(model, 0);
+  assert.ok(!svg.includes('FENG'));
+  assert.ok(!svg.includes('GAO'));
+  assert.ok(!svg.includes('med-scholar-skills'));
+  assert.ok(!svg.includes('one-person-lab'));
+  assert.ok(!svg.includes('JOURNEY ATLAS'));
+  assert.ok(svg.includes('YEAR IN REVIEW'));
+  assert.ok(svg.includes('113.26°E'));
+});
