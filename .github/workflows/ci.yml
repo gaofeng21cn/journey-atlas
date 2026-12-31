@@ -3,13 +3,8 @@ name: Validate Journey Atlas
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - 'README*.md'
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - 'README*.md'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,17 +15,26 @@ concurrency:
 
 jobs:
   portable-workspace:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
           cache-dependency-path: plugins/travel-passport/package-lock.json
       - run: npm --prefix plugins/travel-passport ci
-      - run: npm --prefix plugins/travel-passport exec -- playwright install --with-deps chromium
+      - name: Cache Playwright Chromium binaries
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('plugins/travel-passport/package-lock.json') }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npm --prefix plugins/travel-passport exec -- playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npm --prefix plugins/travel-passport exec -- playwright install-deps chromium
       - run: npm test
       - run: npm run package:check
       - run: npm run verify:installed
