@@ -26,7 +26,7 @@ first CLI business command uses the same setup automatically. `site build`
 generates the interactive offline UI; `status --json` supplies Agent readback.
 Package code and dependencies stay in the carrier; configuration, source tables,
 outputs, backups, and receipts stay in the external workspace across updates and
-uninstall. Read [installation and shared foundation](../../docs/安装与共享基座.md).
+uninstall. Read [installation and shared foundation](../../../../docs/安装与共享基座.md).
 
 ## Year in review
 
@@ -35,7 +35,7 @@ action, or `review --year <year> --theme life|travel|creation --style
 paper|night|blueprint --format single|story`. This is the unified single-card and
 fixed-nine-card entry. The offline gallery offers the same theme/style choices
 and PNG/SVG downloads. `annual` retains the existing map-style travel card.
-Read [year-in-review configuration](../../docs/年度总结.md) for optional GitHub,
+Read [year-in-review configuration](../../../../docs/年度总结.md) for optional GitHub,
 Tokscale and project snapshots in the private annual configuration. Reuse the
 travel ledger; do not create a parallel travel data source. Respect the annual
 `includePlanned` preference unless the user requests another scope; CLI overrides
@@ -70,8 +70,8 @@ through the normal preview-and-update entry instead of importing duplicates.
 
 Run `npm run status -- --json` to inspect the current owner workspace. Run
 `npm run check:data` when the status says the data structure needs attention. Read
-[architecture](../../docs/架构与数据边界.md) before proposing a data change and
-[maintenance](../../docs/维护流程.md) before preparing a patch.
+[architecture](../../../../docs/架构与数据边界.md) before proposing a data change and
+[maintenance](../../../../docs/维护流程.md) before preparing a patch.
 
 Distinguish structural errors from managed evidence boundaries. Do not clear
 `visitsAwaitingRestoration`, `managedConnectionsAwaitingRestoration`, observation
