@@ -19,7 +19,7 @@ export function movingWindows(track,{maxSpeed=140}={}){
       // Reject drift around one stationary position, even if its cumulative
       // zigzags are long. Retain real return loops with spatial excursion.
       const spread=Math.max(...points.map(q=>km(points[0],q)));
-      if(distance>=.2&&spread>=.15)result.push({start:t[first],end:t[last],points,km:distance,minutes,trackId:track.id});
+      if(distance>=.2&&spread>=.15)result.push({start:t[first],end:t[last],points,sampleTimes:t.slice(first,last+1),km:distance,minutes,trackId:track.id});
     }
     first=last=-1;quiet=minutes=0;
   };
@@ -38,13 +38,51 @@ export function movingWindows(track,{maxSpeed=140}={}){
 
 function photoStops(points){
   const groups=[];
-  for(const p of [...points].sort((a,b)=>a.time-b.time)){
-    if(!Number.isFinite(p.time)||!validPoint([p.lon,p.lat]))continue;
+  // Filter non-finite timestamps and invalid coords before sorting so TimSort sees a strict weak order.
+  const valid=points.filter(p=>Number.isFinite(p?.time)&&validPoint([p.lon,p.lat])).sort((a,b)=>a.time-b.time);
+  for(const p of valid){
     const last=groups.at(-1),point=[p.lon,p.lat];
     if(last&&p.time-last.end<=3600&&km(last.points[0],point)<=.12){last.end=p.time;last.refs.push('photo:'+p.uuid);last.samples++;}
     else groups.push({start:p.time,end:p.time,points:[point],refs:['photo:'+p.uuid],samples:1,kind:'photo'});
   }
   return groups;
+}
+
+function trimGpsWindowBefore(atom,cutoff){
+  const origDuration=atom.end-atom.start;
+  if(!(origDuration>0)||cutoff<=atom.start)return null;
+  if(Array.isArray(atom.sampleTimes)&&atom.sampleTimes.length===atom.points.length&&atom.points.length>=2){
+    const keptPts=[],keptTimes=[];
+    for(let i=0;i<atom.points.length;i++){
+      const ti=atom.sampleTimes[i];
+      if(ti<=cutoff){keptPts.push(atom.points[i]);keptTimes.push(ti);}
+      else{
+        if(keptPts.length&&ti>keptTimes.at(-1)){
+          const p0=keptPts.at(-1),t0=keptTimes.at(-1),p1=atom.points[i],alpha=(cutoff-t0)/(ti-t0);
+          if(alpha>0){keptPts.push([p0[0]+(p1[0]-p0[0])*alpha,p0[1]+(p1[1]-p0[1])*alpha]);keptTimes.push(cutoff);}
+        }
+        break;
+      }
+    }
+    if(keptPts.length<2||keptTimes.at(-1)<=atom.start)return null;
+    const distance=pathKm(keptPts);
+    const ratio=Math.max(0,Math.min(1,(keptTimes.at(-1)-atom.start)/origDuration));
+    return {...atom,end:keptTimes.at(-1),points:keptPts,sampleTimes:keptTimes,km:distance,minutes:Math.max(.001,(atom.minutes??origDuration/60)*ratio)};
+  }
+  const ratio=(cutoff-atom.start)/origDuration;
+  const pts=Array.isArray(atom.points)?atom.points:[];
+  let keptPts=pts;
+  if(pts.length>=2){
+    const pos=ratio*(pts.length-1),idx=Math.floor(pos),alpha=pos-idx;
+    keptPts=pts.slice(0,idx+1);
+    if(idx+1<pts.length&&alpha>0){
+      const p0=pts[idx],p1=pts[idx+1];
+      keptPts.push([p0[0]+(p1[0]-p0[0])*alpha,p0[1]+(p1[1]-p0[1])*alpha]);
+    }
+    if(keptPts.length<2)return null;
+  }
+  const distance=pts.length>=2?pathKm(keptPts):(atom.km??0)*ratio;
+  return {...atom,end:cutoff,points:keptPts,km:distance,minutes:Math.max(.001,(atom.minutes??origDuration/60)*ratio)};
 }
 
 export function estimateCityMove(points,{elapsedMinutes=null,gpsMinutes=null,source='gap',regional=false}={}){
@@ -102,9 +140,39 @@ export function reconstructCity({config,geometry,evidence,places=[],resolveNode,
             acceptedReferences:[...last.refs],from:[last.points[0][1],last.points[0][0]],to:[atom.points[0][1],atom.points[0][0]],
             resolution:'overlap-source-selected',reason:last.kind==='gps'?'连续GPS优先于重叠照片/停留；不另造同时发生的移动':'重叠观测不能证明独立移动；保留时间链上的观测，未反写原始时间或坐标'});continue;
         }
-        // A long photo/stay window cannot obscure a later GPS movement. Its
-        // start is a contact event, not a continuous stay across that window.
-        last.end=Math.min(last.end,atom.start);
+        if(last.kind==='gps'&&atom.kind==='gps'){
+          // Never truncate last.end on an overlapping GPS window without trimming points/km/minutes.
+          if(atom.start<=last.start){
+            const lastSpan=last.end-last.start,atomSpan=atom.end-atom.start;
+            if(atomSpan>lastSpan||(atomSpan===lastSpan&&(atom.km??0)>=(last.km??0))){
+              dispositions.push({date,kind:'overlapping-position',start:last.start,end:last.end,references:[...last.refs],
+                acceptedReferences:[...atom.refs],from:[last.points[0][1],last.points[0][0]],to:[atom.points[0][1],atom.points[0][0]],
+                resolution:'overlap-source-selected',reason:'同起点重叠GPS轨迹保留覆盖更完整的一段，避免截断产生零时长伪超速冲突'});
+              atoms[atoms.length-1]={...atom,refs:[...atom.refs]};
+            }else{
+              dispositions.push({date,kind:'overlapping-position',start:atom.start,end:atom.end,references:[...atom.refs],
+                acceptedReferences:[...last.refs],from:[last.points[0][1],last.points[0][0]],to:[atom.points[0][1],atom.points[0][0]],
+                resolution:'overlap-source-selected',reason:'同起点重叠GPS轨迹保留覆盖更完整的一段，避免截断产生零时长伪超速冲突'});
+            }
+            continue;
+          }
+          const trimmed=trimGpsWindowBefore(last,atom.start);
+          if(trimmed&&trimmed.end>trimmed.start&&(trimmed.km??0)>=.05){
+            atoms[atoms.length-1]=trimmed;
+            dispositions.push({date,kind:'overlapping-gps-trimmed',start:atom.start,end:Math.min(last.end,atom.end),references:[...last.refs],
+              acceptedReferences:[...atom.refs],from:[last.points[0][1],last.points[0][0]],to:[atom.points[0][1],atom.points[0][0]],
+              resolution:'overlap-source-trimmed',reason:'重叠GPS轨迹已按切点同步裁剪前段轨迹点与里程/时长'});
+          }else{
+            dispositions.push({date,kind:'overlapping-position',start:last.start,end:last.end,references:[...last.refs],
+              acceptedReferences:[...atom.refs],from:[last.points[0][1],last.points[0][0]],to:[atom.points[0][1],atom.points[0][0]],
+              resolution:'overlap-source-selected',reason:'前段GPS裁剪后不足以独立成段，保留后段GPS轨迹'});
+            atoms.pop();
+          }
+        }else{
+          // A long photo/stay window cannot obscure a later GPS movement. Its
+          // start is a contact event, not a continuous stay across that window.
+          last.end=Math.min(last.end,atom.start);
+        }
       }
       atoms.push({...atom,refs:[...atom.refs]});
     }
