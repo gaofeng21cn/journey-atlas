@@ -162,10 +162,23 @@ export function classifyObservationConflicts(reconstruction,references){
 
 // A corridor is used only for kilometre ownership. It never merges physical
 // nodes, confirms a visit, or changes the registered itinerary geometry.
+function wrapDeltaLon(delta){
+  let d=delta;
+  while(d>180)d-=360;
+  while(d<-180)d+=360;
+  return d;
+}
+
 function corridorPosition(p,a,b){
-  const cos=Math.cos((a[0]+b[0])/2*Math.PI/180),x=(b[1]-a[1])*cos,y=b[0]-a[0];
-  const px=(p[1]-a[1])*cos,py=p[0]-a[0],fraction=(px*x+py*y)/(x*x+y*y);
-  const projected=[a[0]+fraction*y,a[1]+fraction*x/cos];
+  const cos=Math.cos((a[0]+b[0])/2*Math.PI/180);
+  const safeCos=Math.abs(cos)<1e-12?1e-12:cos;
+  const dx=wrapDeltaLon(b[1]-a[1]),pxLon=wrapDeltaLon(p[1]-a[1]);
+  const x=dx*safeCos,y=b[0]-a[0];
+  const denom=x*x+y*y;
+  if(denom<1e-12)return {fraction:0,lateral:distance(p,a)};
+  const px=pxLon*safeCos,py=p[0]-a[0],fraction=(px*x+py*y)/denom;
+  const projLon=wrapDeltaLon(a[1]+fraction*dx);
+  const projected=[a[0]+fraction*y,projLon];
   return {fraction,lateral:distance(p,projected)};
 }
 
